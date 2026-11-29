@@ -1,0 +1,144 @@
+"""Synthetic single-writer caller protocol, not an installed handoff command."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from lumina_orion.capture import capture_journal
+from lumina_orion.capture_export import OUTPUT_ERROR
+from lumina_orion.memory import MemoryBank, PROFILES
+from test_capture_consistency import read_all
+from test_capture_export import EXPORT_SCRIPT
+from test_capture_inspect import ERROR as INSPECT_ERROR, files
+from test_capture_verification import verify
+from test_note_binding import seed
+
+
+DENY = '''import socket,sys
+def denied(*a,**k): raise AssertionError("network disabled")
+socket.socket.connect=denied
+socket.create_connection=denied
+sys.modules["openai"]=None
+'''
+
+FAULT_EXPORT = DENY + '''from types import SimpleNamespace
+from lumina_orion.capture_export import main
+mode=sys.argv.pop(1)
+real=sys.stdout
+class Fault:
+    def write(self,data):
+        if mode=="prefix":
+            real.buffer.write(data[:17]); real.buffer.flush()
+            raise OSError("invented delivery fault")
+        return real.buffer.write(data)
+    def flush(self):
+        real.buffer.flush()
+        raise OSError("invented flush fault after complete bytes")
+sys.stdout=SimpleNamespace(buffer=Fault())
+try: status=main(sys.argv[1:])
+finally: sys.stdout=real
+raise SystemExit(status)
+'''
+
+# The supplied export status is fixture knowledge, not a persistent receipt.
+# Re-run inspection on every invocation, including after a controlled exit.
+PROMOTE = DENY + '''import os
+from lumina_orion.capture_inspect import main
+stage,destination,status,checkpoint=sys.argv[1:5]
+if int(status)!=0: raise SystemExit(2)
+status=main(sys.argv[5:])
+if status: raise SystemExit(3)
+sys.stdout.flush()
+if checkpoint=="stop": os._exit(73)
+os.replace(stage,destination)
+'''
+
+
+def child(script, args, **kwargs):
+    return subprocess.run([sys.executable, "-c", script, *map(str, args)],
+                          stderr=subprocess.PIPE, timeout=15,
+                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), **kwargs)
+
+
+class CaptureHandoffTests(unittest.TestCase):
+    def exercise(self, cases):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for mode in ("DELETE", "WAL"):
+                db = root/(mode + ".sqlite3"); seed(self, db, mode)
+                for profile in PROFILES:
+                    folder = root/(mode + profile); folder.mkdir()
+                    earlier = json.dumps(capture_journal(db, profile)).encode() + b"\n"
+                    # New data differs from the retained capture; a no-op cannot
+                    # masquerade as a successful promotion.
+                    MemoryBank(db).add(profile, "source_note", "Invented new observation", "fixture:handoff")
+                    data = capture_journal(db, profile)
+                    paths, args, expected = files(folder, data, profile=profile)
+                    retained = {p: p.read_bytes() for p in paths.values()}
+                    archive = folder/"earlier.json"; archive.write_bytes(earlier)
+                    destination = folder/"current.json"
+                    original = db.read_bytes(); rows = read_all(db)
+                    for case in cases:
+                        for attempt in range(2):
+                            with self.subTest(mode=mode, profile=profile, case=case, attempt=attempt):
+                                destination.write_bytes(earlier)
+                                fd, name = tempfile.mkstemp(dir=folder, suffix=".stage")
+                                stage = Path(name)
+                                with os.fdopen(fd, "wb") as stream:
+                                    fault = case in ("prefix", "flush")
+                                    exported = child(FAULT_EXPORT if fault else EXPORT_SCRIPT,
+                                                     ([case] if fault else []) +
+                                                     ["--db", db, "--profile", profile], stdout=stream)
+                                self.assertEqual(exported.returncode, 2 if fault else 0)
+                                self.assertEqual(exported.stderr, (OUTPUT_ERROR+"\n").encode() if fault else b"")
+                                if case == "prefix":
+                                    self.assertEqual(stage.stat().st_size, 17)
+                                else:
+                                    self.assertEqual(json.loads(stage.read_bytes()), data)
+                                if case == "mismatch":
+                                    changed = json.loads(stage.read_bytes())
+                                    changed["memory_export"]["records"][0]["text"] += " altered"
+                                    stage.write_text(json.dumps(changed), encoding="utf-8")
+                                inspect_args = args.copy()
+                                inspect_args[inspect_args.index("--capture")+1] = str(stage)
+                                staged = stage.read_bytes()
+                                promote_args = [stage, destination, exported.returncode,
+                                                "stop" if case == "interrupted" else "go", *inspect_args]
+                                promoted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
+                                if fault or case == "mismatch":
+                                    self.assertEqual(promoted.returncode, 2 if fault else 3)
+                                    self.assertEqual(promoted.stdout, b"")
+                                    self.assertEqual(promoted.stderr, b"" if fault else (INSPECT_ERROR+"\n").encode())
+                                    self.assertEqual(destination.read_bytes(), earlier)
+                                    self.assertEqual(stage.read_bytes(), staged)
+                                else:
+                                    if case == "interrupted":
+                                        self.assertEqual(promoted.returncode, 73)
+                                        self.assertEqual(destination.read_bytes(), earlier)
+                                        self.assertEqual(stage.read_bytes(), staged)
+                                        # A fresh caller revalidates the unchanged stage.
+                                        promote_args[3] = "go"
+                                        restarted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
+                                        self.assertEqual(restarted.stdout, promoted.stdout)
+                                        promoted = restarted
+                                    self.assertEqual(promoted.returncode, 0, promoted.stderr)
+                                    self.assertEqual(promoted.stderr, b"")
+                                    self.assertEqual(json.loads(promoted.stdout), verify(data, expected, profile=profile))
+                                    self.assertEqual(destination.read_bytes(), staged)
+                                    self.assertFalse(stage.exists())
+                                    for row in (data["memory_export"]["records"] +
+                                                data["memory_export"]["results"] + data["saved_intents"]):
+                                        self.assertEqual(row["profile"], profile)
+                                self.assertEqual(archive.read_bytes(), earlier)
+                                self.assertEqual({p: p.read_bytes() for p in retained}, retained)
+                                self.assertEqual(read_all(db), rows)
+                                self.assertEqual(db.read_bytes(), original)
+
+    def test_failed_delivery_and_mismatched_bindings_never_replace_earlier(self):
+        self.exercise(("prefix", "flush", "mismatch"))
+
+    def test_validated_promotion_and_fresh_caller_after_interruption(self):
+        self.exercise(("success", "interrupted"))
