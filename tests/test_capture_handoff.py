@@ -53,7 +53,11 @@ status=main(sys.argv[5:])
 if status: raise SystemExit(3)
 sys.stdout.flush()
 if checkpoint=="stop": os._exit(73)
-os.replace(stage,destination)
+try:
+    os.replace(stage,destination)
+except OSError:
+    print("Capture handoff failed: replacement did not complete.",file=sys.stderr)
+    raise SystemExit(4)
 '''
 
 
@@ -105,10 +109,35 @@ class CaptureHandoffTests(unittest.TestCase):
                                 inspect_args = args.copy()
                                 inspect_args[inspect_args.index("--capture")+1] = str(stage)
                                 staged = stage.read_bytes()
-                                promote_args = [stage, destination, exported.returncode,
+                                target = destination
+                                if case == "replace_error":
+                                    target = folder/"blocked"
+                                    target.mkdir(exist_ok=True)
+                                    (target/"retained.json").write_bytes(earlier)
+                                promote_args = [stage, target, exported.returncode,
                                                 "stop" if case == "interrupted" else "go", *inspect_args]
                                 promoted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
-                                if fault or case == "mismatch":
+                                if case == "replace_error":
+                                    # The real filesystem rejects replacing a nonempty
+                                    # directory with a file; inspection still succeeded.
+                                    self.assertEqual(promoted.returncode, 4)
+                                    self.assertEqual(promoted.stderr, b"Capture handoff failed: replacement did not complete.\n")
+                                    self.assertEqual(json.loads(promoted.stdout), verify(data, expected, profile=profile))
+                                    self.assertEqual(stage.read_bytes(), staged)
+                                    self.assertEqual(destination.read_bytes(), earlier)
+                                    self.assertEqual((target/"retained.json").read_bytes(), earlier)
+                                    self.assertEqual(list(target.iterdir()), [target/"retained.json"])
+                                    # Correct only the disposable target; revalidate in
+                                    # a new caller rather than trusting the old report.
+                                    promote_args[1] = destination
+                                    restarted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
+                                    self.assertEqual(restarted.returncode, 0, restarted.stderr)
+                                    self.assertEqual(restarted.stderr, b"")
+                                    self.assertEqual(restarted.stdout, promoted.stdout)
+                                    self.assertEqual(destination.read_bytes(), staged)
+                                    self.assertFalse(stage.exists())
+                                    self.assertEqual((target/"retained.json").read_bytes(), earlier)
+                                elif fault or case == "mismatch":
                                     self.assertEqual(promoted.returncode, 2 if fault else 3)
                                     self.assertEqual(promoted.stdout, b"")
                                     self.assertEqual(promoted.stderr, b"" if fault else (INSPECT_ERROR+"\n").encode())
@@ -142,3 +171,6 @@ class CaptureHandoffTests(unittest.TestCase):
 
     def test_validated_promotion_and_fresh_caller_after_interruption(self):
         self.exercise(("success", "interrupted"))
+
+    def test_validated_stage_replacement_failure_and_fresh_caller_recovery(self):
+        self.exercise(("replace_error",))

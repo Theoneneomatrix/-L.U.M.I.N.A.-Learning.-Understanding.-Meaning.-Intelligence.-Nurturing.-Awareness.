@@ -892,9 +892,20 @@ separately check destination bytes, retained earlier bytes, envelopes, database
 bytes and all rows. Profile-specific report checks accompany successful handoff.
 These are test specifications; execution results belong in the PR.
 
+The replacement-error fixture targets a nonempty directory containing an earlier
+capture. Real `os.replace` fails after successful inspection. The caller returns
+4 with a generic replacement diagnostic, retains the stage and directory member,
+and leaves the separate current destination unchanged. Its stdout report still
+describes validation only: neither a report nor inspection success proves that
+replacement completed. No exception/path/payload details are printed. A fresh
+caller aimed at the correct disposable destination revalidates before replacing;
+the protected directory member remains untouched. Every profile/mode runs this
+case twice. Preservation claims here come from separate byte assertions, not from
+the replacement error alone. This is test-only behavior, not an installed command.
+
 This bounded single-writer fixture assumes a trusted directory and unchanged
 inputs between checking and replacing. It does not handle hostile symlink or
-concurrent file swaps, competing writers, replacement errors, interrupted rename,
+concurrent file swaps, competing writers, other replacement errors, interrupted rename,
 filesystem failure, power loss or cleanup policy. Reopening by path in an
 untrusted directory needs separate design. No fsync/directory-fsync or durable
 storage guarantee is provided. Atomic namespace replacement does not establish
