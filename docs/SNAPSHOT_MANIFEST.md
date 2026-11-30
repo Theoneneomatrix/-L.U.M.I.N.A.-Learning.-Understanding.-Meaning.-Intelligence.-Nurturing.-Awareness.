@@ -854,3 +854,65 @@ are synthetic tests, not a guarantee for every platform or stream implementation
 Python documents [buffered writing and flushing](https://docs.python.org/3/library/io.html#io.BufferedWriter),
 [broken pipes and shutdown flushing](https://docs.python.org/3/library/signal.html#note-on-sigpipe),
 and [shutdown flush errors changing exit status](https://docs.python.org/3/library/sys.html#sys.exit).
+
+### Synthetic caller staging and handoff
+
+`tests/test_capture_handoff.py` exercises a caller-side protocol using only
+invented stores in private temporary directories. It adds no installed command
+or automatic action adapter. The earlier capture is retained in a separate file;
+the replaceable destination initially contains those same bytes. The newer
+capture includes an additional invented note, so leaving the destination alone
+cannot count as successful handoff.
+
+The fixture creates a unique binary staging file beside the destination with
+`tempfile.mkstemp(dir=...)`, exports into its open descriptor, waits for the
+exporter's exit, and closes the stream. It never redirects a new export into the
+earlier file or current destination. Nonzero export status prevents promotion,
+even when a flush failure has left complete, parseable JSON in the staging file.
+An exit 0 is necessary but insufficient: a fresh inspector must also accept the
+stage against the explicitly supplied profile, capture ID and three retained
+envelopes. Those envelopes are retained before export, not regenerated from a
+possibly changed received file to make it pass. The report remains partial,
+with authenticity, freshness and authority unassessed and common snapshot not
+proven. Validation is not successful replacement or durable backup.
+
+Only after both checks pass does the fixture use `os.replace(stage, destination)`.
+The separate earlier file and retained envelopes remain untouched. A controlled
+exit after inspection but before replacement leaves the destination unchanged;
+a fresh caller re-inspects the stage before replacing. The known export status
+is supplied by the test: this is not a persistent receipt, production recovery
+manifest, permission to trust an arbitrary leftover stage, or automatic retry
+of a removal/action. Failed stages are retained for assertions and removed only
+when the disposable test directory is cleaned up.
+
+The matrix covers every profile in DELETE/WAL, two fresh attempts each, with
+prefix delivery failure, full-byte flush failure, valid JSON with mismatched
+content, successful handoff, and controlled interruption/revalidation. Assertions
+separately check destination bytes, retained earlier bytes, envelopes, database
+bytes and all rows. Profile-specific report checks accompany successful handoff.
+These are test specifications; execution results belong in the PR.
+
+The replacement-error fixture targets a nonempty directory containing an earlier
+capture. Real `os.replace` fails after successful inspection. The caller returns
+4 with a generic replacement diagnostic, retains the stage and directory member,
+and leaves the separate current destination unchanged. Its stdout report still
+describes validation only: neither a report nor inspection success proves that
+replacement completed. No exception/path/payload details are printed. A fresh
+caller aimed at the correct disposable destination revalidates before replacing;
+the protected directory member remains untouched. Every profile/mode runs this
+case twice. Preservation claims here come from separate byte assertions, not from
+the replacement error alone. This is test-only behavior, not an installed command.
+
+This bounded single-writer fixture assumes a trusted directory and unchanged
+inputs between checking and replacing. It does not handle hostile symlink or
+concurrent file swaps, competing writers, other replacement errors, interrupted rename,
+filesystem failure, power loss or cleanup policy. Reopening by path in an
+untrusted directory needs separate design. No fsync/directory-fsync or durable
+storage guarantee is provided. Atomic namespace replacement does not establish
+that a capture is authentic, complete, current, or authorized for action.
+
+Python documents [secure temporary creation and caller-owned cleanup](https://docs.python.org/3/library/tempfile.html#tempfile.mkstemp)
+and [replacement semantics](https://docs.python.org/3/library/os.html#os.replace):
+replacement can fail across filesystems and, if successful, rename is atomic
+(a POSIX requirement). The fixture puts stage and destination in the same
+directory; this does not by itself prove crash durability.
