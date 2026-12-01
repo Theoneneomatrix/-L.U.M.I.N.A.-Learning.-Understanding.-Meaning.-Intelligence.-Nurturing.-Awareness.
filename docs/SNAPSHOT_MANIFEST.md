@@ -903,6 +903,18 @@ the protected directory member remains untouched. Every profile/mode runs this
 case twice. Preservation claims here come from separate byte assertions, not from
 the replacement error alone. This is test-only behavior, not an installed command.
 
+The changed-stage interruption fixture first obtains a successful inspection
+report and exits before replacement. It then alters a note in the staged JSON,
+leaving the original retained envelopes fixed. A fresh caller must reject the
+mismatch with exit 3, no report on stdout and the generic inspection diagnostic.
+Separate assertions verify that rejection preserves the altered stage, earlier
+archive, current destination, retained inputs, database bytes and all rows.
+Restoring only the original exported stage bytes is a positive control: another
+fresh caller revalidates and replaces successfully. Every profile/mode runs this
+case twice. This tests a controlled change between callers, not a hostile swap
+between the final inspection and replacement. An earlier report describes the
+earlier input; it cannot authorize promotion of the altered file.
+
 This bounded single-writer fixture assumes a trusted directory and unchanged
 inputs between checking and replacing. It does not handle hostile symlink or
 concurrent file swaps, competing writers, other replacement errors, interrupted rename,
