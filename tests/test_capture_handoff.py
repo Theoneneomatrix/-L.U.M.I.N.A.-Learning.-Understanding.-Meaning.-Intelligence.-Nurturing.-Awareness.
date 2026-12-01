@@ -115,7 +115,8 @@ class CaptureHandoffTests(unittest.TestCase):
                                     target.mkdir(exist_ok=True)
                                     (target/"retained.json").write_bytes(earlier)
                                 promote_args = [stage, target, exported.returncode,
-                                                "stop" if case == "interrupted" else "go", *inspect_args]
+                                                "stop" if case in ("interrupted", "interrupted_changed") else "go",
+                                                *inspect_args]
                                 promoted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                 if case == "replace_error":
                                     # The real filesystem rejects replacing a nonempty
@@ -144,12 +145,35 @@ class CaptureHandoffTests(unittest.TestCase):
                                     self.assertEqual(destination.read_bytes(), earlier)
                                     self.assertEqual(stage.read_bytes(), staged)
                                 else:
-                                    if case == "interrupted":
+                                    if case in ("interrupted", "interrupted_changed"):
                                         self.assertEqual(promoted.returncode, 73)
+                                        self.assertEqual(promoted.stderr, b"")
+                                        self.assertEqual(json.loads(promoted.stdout), verify(data, expected, profile=profile))
                                         self.assertEqual(destination.read_bytes(), earlier)
                                         self.assertEqual(stage.read_bytes(), staged)
-                                        # A fresh caller revalidates the unchanged stage.
                                         promote_args[3] = "go"
+                                        if case == "interrupted_changed":
+                                            # Change only the stage after a successful
+                                            # report. Keep the original envelopes fixed.
+                                            changed = json.loads(staged)
+                                            changed["memory_export"]["records"][0]["text"] += " altered after stop"
+                                            stage.write_text(json.dumps(changed), encoding="utf-8")
+                                            altered = stage.read_bytes()
+                                            self.assertNotEqual(altered, staged)
+                                            rejected = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
+                                            self.assertEqual(rejected.returncode, 3)
+                                            self.assertEqual(rejected.stdout, b"")
+                                            self.assertEqual(rejected.stderr, (INSPECT_ERROR+"\n").encode())
+                                            self.assertEqual(stage.read_bytes(), altered)
+                                            self.assertEqual(destination.read_bytes(), earlier)
+                                            self.assertEqual(archive.read_bytes(), earlier)
+                                            self.assertEqual({p: p.read_bytes() for p in retained}, retained)
+                                            self.assertEqual(read_all(db), rows)
+                                            self.assertEqual(db.read_bytes(), original)
+                                            # Positive control: restore the original
+                                            # exported bytes, not regenerated bindings.
+                                            stage.write_bytes(staged)
+                                        # Another fresh caller must revalidate.
                                         restarted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                         self.assertEqual(restarted.stdout, promoted.stdout)
                                         promoted = restarted
@@ -174,3 +198,6 @@ class CaptureHandoffTests(unittest.TestCase):
 
     def test_validated_stage_replacement_failure_and_fresh_caller_recovery(self):
         self.exercise(("replace_error",))
+
+    def test_changed_stage_after_interruption_is_rejected_before_replacement(self):
+        self.exercise(("interrupted_changed",))
