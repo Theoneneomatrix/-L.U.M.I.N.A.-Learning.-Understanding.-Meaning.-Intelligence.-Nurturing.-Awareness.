@@ -915,6 +915,19 @@ case twice. This tests a controlled change between callers, not a hostile swap
 between the final inspection and replacement. An earlier report describes the
 earlier input; it cannot authorize promotion of the altered file.
 
+The missing-stage interruption fixture also stops after successful inspection,
+then moves the exact stage to a separately retained path in the disposable
+directory. A fresh caller using the original, now absent path must return 3,
+emit no stdout report and print the generic inspection diagnostic. The test
+checks that the missing stage is not recreated, directory entries are unchanged,
+and the parked stage, destination, earlier archive, retained inputs, database
+bytes and all rows are preserved. Moving only the parked file back provides a
+positive control for another fresh inspection and successful handoff. Every
+profile/mode runs this case twice. Unavailable and mismatched inputs share the
+existing generic inspection failure; its message does not identify the cause
+or establish what happened to the earlier saved copy. This adds no automatic
+recovery, fallback path search, regeneration or installed command.
+
 This bounded single-writer fixture assumes a trusted directory and unchanged
 inputs between checking and replacing. It does not handle hostile symlink or
 concurrent file swaps, competing writers, other replacement errors, interrupted rename,
