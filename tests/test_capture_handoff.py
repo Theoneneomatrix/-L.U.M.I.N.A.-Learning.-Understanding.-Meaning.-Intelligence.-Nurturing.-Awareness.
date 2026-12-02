@@ -115,7 +115,7 @@ class CaptureHandoffTests(unittest.TestCase):
                                     target.mkdir(exist_ok=True)
                                     (target/"retained.json").write_bytes(earlier)
                                 promote_args = [stage, target, exported.returncode,
-                                                "stop" if case in ("interrupted", "interrupted_changed") else "go",
+                                                "stop" if case in ("interrupted", "interrupted_changed", "interrupted_missing") else "go",
                                                 *inspect_args]
                                 promoted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                 if case == "replace_error":
@@ -145,7 +145,7 @@ class CaptureHandoffTests(unittest.TestCase):
                                     self.assertEqual(destination.read_bytes(), earlier)
                                     self.assertEqual(stage.read_bytes(), staged)
                                 else:
-                                    if case in ("interrupted", "interrupted_changed"):
+                                    if case in ("interrupted", "interrupted_changed", "interrupted_missing"):
                                         self.assertEqual(promoted.returncode, 73)
                                         self.assertEqual(promoted.stderr, b"")
                                         self.assertEqual(json.loads(promoted.stdout), verify(data, expected, profile=profile))
@@ -173,6 +173,28 @@ class CaptureHandoffTests(unittest.TestCase):
                                             # Positive control: restore the original
                                             # exported bytes, not regenerated bindings.
                                             stage.write_bytes(staged)
+                                        elif case == "interrupted_missing":
+                                            # Retain the exact file elsewhere, making
+                                            # only the originally inspected path absent.
+                                            parked = folder/(stage.name + ".retained")
+                                            self.assertFalse(parked.exists())
+                                            stage.rename(parked)
+                                            entries = set(folder.iterdir())
+                                            rejected = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
+                                            self.assertEqual(rejected.returncode, 3)
+                                            self.assertEqual(rejected.stdout, b"")
+                                            self.assertEqual(rejected.stderr, (INSPECT_ERROR+"\n").encode())
+                                            self.assertFalse(stage.exists())
+                                            self.assertEqual(set(folder.iterdir()), entries)
+                                            self.assertEqual(parked.read_bytes(), staged)
+                                            self.assertEqual(destination.read_bytes(), earlier)
+                                            self.assertEqual(archive.read_bytes(), earlier)
+                                            self.assertEqual({p: p.read_bytes() for p in retained}, retained)
+                                            self.assertEqual(read_all(db), rows)
+                                            self.assertEqual(db.read_bytes(), original)
+                                            # Positive control: put back the retained
+                                            # file; do not regenerate it or its bindings.
+                                            parked.rename(stage)
                                         # Another fresh caller must revalidate.
                                         restarted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                         self.assertEqual(restarted.stdout, promoted.stdout)
@@ -201,3 +223,6 @@ class CaptureHandoffTests(unittest.TestCase):
 
     def test_changed_stage_after_interruption_is_rejected_before_replacement(self):
         self.exercise(("interrupted_changed",))
+
+    def test_missing_stage_after_interruption_is_not_recreated_or_promoted(self):
+        self.exercise(("interrupted_missing",))
