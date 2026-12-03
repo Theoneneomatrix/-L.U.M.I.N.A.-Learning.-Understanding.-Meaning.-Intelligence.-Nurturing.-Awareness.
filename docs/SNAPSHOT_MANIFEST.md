@@ -928,6 +928,20 @@ existing generic inspection failure; its message does not identify the cause
 or establish what happened to the earlier saved copy. This adds no automatic
 recovery, fallback path search, regeneration or installed command.
 
+The missing-envelope interruption fixture keeps the exported stage intact but
+parks one exact retained comparison envelope at a separate path after the first
+successful inspection and controlled exit. Notes, requests and results envelopes
+are tested separately, for every profile/mode, twice each. A fresh caller using
+the absent original reference path must return 3, emit no stdout report and print
+the generic inspection diagnostic before replacement. Assertions check that the
+reference is not regenerated, directory entries are unchanged, and the parked
+envelope, all other inputs, stage, destination, earlier archive, database bytes
+and all rows are preserved. Restoring only that parked envelope is a positive
+control: another fresh caller re-inspects and successfully hands off the same
+stage. An available candidate is not a substitute for its retained reference;
+matching an earlier report does not authorize proceeding without that reference.
+This remains a synthetic caller test, not a recovery tool or durable receipt.
+
 This bounded single-writer fixture assumes a trusted directory and unchanged
 inputs between checking and replacing. It does not handle hostile symlink or
 concurrent file swaps, competing writers, other replacement errors, interrupted rename,
