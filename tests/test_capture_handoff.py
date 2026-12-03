@@ -115,7 +115,9 @@ class CaptureHandoffTests(unittest.TestCase):
                                     target.mkdir(exist_ok=True)
                                     (target/"retained.json").write_bytes(earlier)
                                 promote_args = [stage, target, exported.returncode,
-                                                "stop" if case in ("interrupted", "interrupted_changed", "interrupted_missing") else "go",
+                                                "stop" if case in ("interrupted", "interrupted_changed", "interrupted_missing",
+                                                          "interrupted_missing_notes", "interrupted_missing_requests",
+                                                          "interrupted_missing_results") else "go",
                                                 *inspect_args]
                                 promoted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                 if case == "replace_error":
@@ -145,7 +147,9 @@ class CaptureHandoffTests(unittest.TestCase):
                                     self.assertEqual(destination.read_bytes(), earlier)
                                     self.assertEqual(stage.read_bytes(), staged)
                                 else:
-                                    if case in ("interrupted", "interrupted_changed", "interrupted_missing"):
+                                    if case in ("interrupted", "interrupted_changed", "interrupted_missing",
+                                                          "interrupted_missing_notes", "interrupted_missing_requests",
+                                                          "interrupted_missing_results"):
                                         self.assertEqual(promoted.returncode, 73)
                                         self.assertEqual(promoted.stderr, b"")
                                         self.assertEqual(json.loads(promoted.stdout), verify(data, expected, profile=profile))
@@ -195,6 +199,33 @@ class CaptureHandoffTests(unittest.TestCase):
                                             # Positive control: put back the retained
                                             # file; do not regenerate it or its bindings.
                                             parked.rename(stage)
+                                        elif case.startswith("interrupted_missing_"):
+                                            # Keep the exported candidate fixed. Losing a
+                                            # reference cannot authorize rebuilding it.
+                                            missing = paths[case.removeprefix("interrupted_missing_")]
+                                            parked = missing.with_suffix(".retained")
+                                            self.assertFalse(parked.exists())
+                                            missing.rename(parked)
+                                            try:
+                                                entries = set(folder.iterdir())
+                                                rejected = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
+                                                self.assertEqual(rejected.returncode, 3)
+                                                self.assertEqual(rejected.stdout, b"")
+                                                self.assertEqual(rejected.stderr, (INSPECT_ERROR+"\n").encode())
+                                                self.assertFalse(missing.exists())
+                                                self.assertEqual(set(folder.iterdir()), entries)
+                                                self.assertEqual(parked.read_bytes(), retained[missing])
+                                                self.assertEqual(stage.read_bytes(), staged)
+                                                self.assertEqual(destination.read_bytes(), earlier)
+                                                self.assertEqual(archive.read_bytes(), earlier)
+                                                self.assertEqual({p: p.read_bytes() for p in retained if p != missing},
+                                                                 {p: b for p, b in retained.items() if p != missing})
+                                                self.assertEqual(read_all(db), rows)
+                                                self.assertEqual(db.read_bytes(), original)
+                                            finally:
+                                                # Restore only the exact reference, even
+                                                # if a regression fails this subcase.
+                                                parked.rename(missing)
                                         # Another fresh caller must revalidate.
                                         restarted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                         self.assertEqual(restarted.stdout, promoted.stdout)
@@ -226,3 +257,7 @@ class CaptureHandoffTests(unittest.TestCase):
 
     def test_missing_stage_after_interruption_is_not_recreated_or_promoted(self):
         self.exercise(("interrupted_missing",))
+
+    def test_missing_comparison_envelopes_after_interruption_are_not_regenerated(self):
+        self.exercise(("interrupted_missing_notes", "interrupted_missing_requests",
+                       "interrupted_missing_results"))
