@@ -942,6 +942,21 @@ stage. An available candidate is not a substitute for its retained reference;
 matching an earlier report does not authorize proceeding without that reference.
 This remains a synthetic caller test, not a recovery tool or durable receipt.
 
+The malformed-envelope interruption fixture instead keeps a reference path
+present after the controlled exit, while retaining its exact original at a
+separate path. It supplies either truncated JSON (one opening brace) or a
+conflicting duplicate top-level `version` key. Ordinary `json.loads` silently
+keeps the later version, producing the original decoded object for the duplicate
+case; the strict inspector must reject both forms before replacement. Each form
+is tested for notes, requests and results, every profile/mode, twice each.
+Assertions separately preserve the malformed input, original parked reference,
+stage, destination, earlier archive, remaining inputs, database bytes/all rows
+and directory entries. A finally block returns only the exact parked reference,
+even after a failed assertion, isolating cases. A fresh positive-control caller
+then re-inspects before handing off. A generic error is not a malformed-input
+diagnosis; the fixture knows the injected cause. These cases do not cover every
+invalid JSON form, authenticate a reference or add an installed recovery command.
+
 This bounded single-writer fixture assumes a trusted directory and unchanged
 inputs between checking and replacing. It does not handle hostile symlink or
 concurrent file swaps, competing writers, other replacement errors, interrupted rename,
