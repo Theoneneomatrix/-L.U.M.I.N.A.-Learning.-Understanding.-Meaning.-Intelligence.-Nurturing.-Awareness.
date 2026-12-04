@@ -114,11 +114,9 @@ class CaptureHandoffTests(unittest.TestCase):
                                     target = folder/"blocked"
                                     target.mkdir(exist_ok=True)
                                     (target/"retained.json").write_bytes(earlier)
+                                interrupted = case.startswith("interrupted")
                                 promote_args = [stage, target, exported.returncode,
-                                                "stop" if case in ("interrupted", "interrupted_changed", "interrupted_missing",
-                                                          "interrupted_missing_notes", "interrupted_missing_requests",
-                                                          "interrupted_missing_results") else "go",
-                                                *inspect_args]
+                                                "stop" if interrupted else "go", *inspect_args]
                                 promoted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                 if case == "replace_error":
                                     # The real filesystem rejects replacing a nonempty
@@ -147,9 +145,7 @@ class CaptureHandoffTests(unittest.TestCase):
                                     self.assertEqual(destination.read_bytes(), earlier)
                                     self.assertEqual(stage.read_bytes(), staged)
                                 else:
-                                    if case in ("interrupted", "interrupted_changed", "interrupted_missing",
-                                                          "interrupted_missing_notes", "interrupted_missing_requests",
-                                                          "interrupted_missing_results"):
+                                    if interrupted:
                                         self.assertEqual(promoted.returncode, 73)
                                         self.assertEqual(promoted.stderr, b"")
                                         self.assertEqual(json.loads(promoted.stdout), verify(data, expected, profile=profile))
@@ -226,6 +222,40 @@ class CaptureHandoffTests(unittest.TestCase):
                                                 # Restore only the exact reference, even
                                                 # if a regression fails this subcase.
                                                 parked.rename(missing)
+                                        elif case.startswith("interrupted_malformed_"):
+                                            reference = paths[case.rsplit("_", 1)[1]]
+                                            raw = retained[reference]
+                                            self.assertTrue(raw.startswith(b"{"))
+                                            malformed = (b"{" if "_truncated_" in case else
+                                                         b'{"version":999,' + raw[1:])
+                                            if "_duplicate_" in case:
+                                                # Default decoding discards the first
+                                                # version; strict inspection must not.
+                                                self.assertEqual(json.loads(malformed), json.loads(raw))
+                                            parked = reference.with_suffix(".retained")
+                                            self.assertFalse(parked.exists())
+                                            reference.rename(parked)
+                                            try:
+                                                reference.write_bytes(malformed)
+                                                entries = set(folder.iterdir())
+                                                rejected = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
+                                                self.assertEqual(rejected.returncode, 3)
+                                                self.assertEqual(rejected.stdout, b"")
+                                                self.assertEqual(rejected.stderr, (INSPECT_ERROR+"\n").encode())
+                                                self.assertEqual(set(folder.iterdir()), entries)
+                                                self.assertEqual(reference.read_bytes(), malformed)
+                                                self.assertEqual(parked.read_bytes(), raw)
+                                                self.assertEqual(stage.read_bytes(), staged)
+                                                self.assertEqual(destination.read_bytes(), earlier)
+                                                self.assertEqual(archive.read_bytes(), earlier)
+                                                self.assertEqual({p: p.read_bytes() for p in retained if p != reference},
+                                                                 {p: b for p, b in retained.items() if p != reference})
+                                                self.assertEqual(read_all(db), rows)
+                                                self.assertEqual(db.read_bytes(), original)
+                                            finally:
+                                                # Restore only the exact retained input,
+                                                # including when a regression is detected.
+                                                parked.replace(reference)
                                         # Another fresh caller must revalidate.
                                         restarted = child(PROMOTE, promote_args, stdout=subprocess.PIPE)
                                         self.assertEqual(restarted.stdout, promoted.stdout)
@@ -261,3 +291,8 @@ class CaptureHandoffTests(unittest.TestCase):
     def test_missing_comparison_envelopes_after_interruption_are_not_regenerated(self):
         self.exercise(("interrupted_missing_notes", "interrupted_missing_requests",
                        "interrupted_missing_results"))
+
+    def test_malformed_comparison_envelopes_after_interruption_are_not_promoted(self):
+        self.exercise(tuple("interrupted_malformed_" + kind + "_" + name
+                            for name in ("notes", "requests", "results")
+                            for kind in ("truncated", "duplicate")))
