@@ -957,6 +957,40 @@ then re-inspects before handing off. A generic error is not a malformed-input
 diagnosis; the fixture knows the injected cause. These cases do not cover every
 invalid JSON form, authenticate a reference or add an installed recovery command.
 
+### Recovery decisions and their evidence
+
+This table describes the synthetic `PROMOTE` caller in
+[`tests/test_capture_handoff.py`](../tests/test_capture_handoff.py), not an
+installed recovery command. Exit codes below belong to that caller; the installed
+inspector itself returns 2 on inspection failure. A diagnostic does not identify
+which input failed. Distinguish a completed limited comparison, an unsuccessful
+inspection, and an observed replacement outcome.
+
+| Observed fixture state | Evidence gate and next decision | Direct test evidence |
+| --- | --- | --- |
+| Export returned nonzero, including complete parseable bytes after a flush failure | Stop before inspection/replacement. Bytes alone cannot substitute for export success. | `test_failed_delivery_and_mismatched_bindings_never_replace_earlier`: caller exits 2 with no report; prefix and flush cases retain stage and destination. |
+| Export returned 0; supplied capture differs from retained bindings | Stop on unsuccessful inspection; do not rebuild references from the candidate to obtain a match. | Same test, mismatch case: caller exits 3 with no report; stage and destination bytes are checked separately. The injected change establishes this case's cause, not the generic error. |
+| Export returned 0; fresh inspection accepts the exact supplied profile, capture ID and three envelopes | Only the fixture may proceed to replacement under its trusted-path assumptions. The report covers supplied rows; it does not establish authenticity, freshness, authority or a common snapshot. | `test_validated_promotion_and_fresh_caller_after_interruption`: success exits 0; destination equals the newer stage bytes and stage path is gone. These assertions establish handoff, not the report alone. |
+| Controlled exit 73 after inspection, before replacement | Retain stage, original references and earlier capture. A fresh caller must inspect again; the old report is insufficient. | Same test, interrupted case: destination is unchanged at the stop; a fresh caller revalidates and completes handoff. |
+| Stage changed or its original path became unavailable after that stop | Stop on fresh inspection failure. Do not recreate the missing stage or search for a substitute automatically. | `test_changed_stage_after_interruption_is_rejected_before_replacement` and `test_missing_stage_after_interruption_is_not_recreated_or_promoted`: exit 3, no report; altered/parked stage and earlier destination preserved. Restoring only the exact original stage permits fresh validation. |
+| One retained envelope is unavailable or malformed after that stop | Stop on fresh inspection failure. An available candidate cannot replace its required reference. | `test_missing_comparison_envelopes_after_interruption_are_not_regenerated` and `test_malformed_comparison_envelopes_after_interruption_are_not_promoted`: notes/requests/results tested separately; exit 3, no report; no regeneration. Truncated JSON and conflicting duplicate keys are declared cases, not general parser coverage. Returning only the exact original envelope permits fresh validation. |
+| Inspection accepted, but replacement of a nonempty directory failed | Report validation separately from failed replacement. Retain evidence; a retry must revalidate rather than trust the prior report. | `test_validated_stage_replacement_failure_and_fresh_caller_recovery`: exit 4 with a validation report; stage and protected directory member remain. A fresh caller aimed at the disposable file destination revalidates and succeeds. |
+| Leftover stage has unknown export status, reports conflict, or termination occurred during/after replacement | Unresolved and untested by this caller matrix. Do not infer success, failure or preservation, or proceed solely from parseable bytes/an old report. | No durable export receipt, attempt-to-input binding, conflicting-report resolution or ambiguous-replacement recovery test exists here. Evidence design is required before an installed recovery command. |
+
+Every tested scenario runs twice for each of five profiles in DELETE and WAL
+modes. Separate assertions check the earlier archive, retained envelopes,
+database bytes and all rows; successful reports and captured rows are checked
+against the selected profile. Missing/malformed-reference cases additionally
+check directory entries and parked originals. These preservation observations
+are fixture assertions, not consequences inferred from an error message.
+
+**Fixture-only prerequisite:** `PROMOTE` receives the exporter status as an
+argument supplied by the test, including after restart. Nothing persists or
+authenticates that status or binds a receipt to a leftover stage. The fresh
+process tests establish reinspection under that supplied fact, not recovery of
+export success from disk. No row above authorizes deletion, application of a
+removal request, cleanup, or restoration of real archives.
+
 This bounded single-writer fixture assumes a trusted directory and unchanged
 inputs between checking and replacing. It does not handle hostile symlink or
 concurrent file swaps, competing writers, other replacement errors, interrupted rename,
