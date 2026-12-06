@@ -957,6 +957,20 @@ then re-inspects before handing off. A generic error is not a malformed-input
 diagnosis; the fixture knows the injected cause. These cases do not cover every
 invalid JSON form, authenticate a reference or add an installed recovery command.
 
+The unknown-export-status interruption fixture first receives a valid capture
+and inspection report, then stops before replacement. A fresh caller is given
+the explicit test sentinel `unknown` instead of the known exporter status. It
+returns 2 with no stdout report and a generic status-unavailable diagnostic.
+The case runs both the ordinary caller and a caller whose inspection call is
+replaced with a raising tripwire, demonstrating that this gate precedes inspection.
+Each refusal separately preserves stage, destination, earlier archive, retained
+envelopes, database bytes/all rows and directory entries. The test restores only
+its previously known status argument for a fresh positive control, which
+revalidates and hands off successfully. Every profile/mode runs twice: 20 new
+scenarios and 40 unknown-status refusals. The matrix now has 360 scenarios.
+This is a test-only sentinel and caller policy, not recovery of missing status
+from disk, validation of arbitrary status strings, or a persistent export receipt.
+
 ### Recovery decisions and their evidence
 
 This table describes the synthetic `PROMOTE` caller in
@@ -972,10 +986,11 @@ inspection, and an observed replacement outcome.
 | Export returned 0; supplied capture differs from retained bindings | Stop on unsuccessful inspection; do not rebuild references from the candidate to obtain a match. | Same test, mismatch case: caller exits 3 with no report; stage and destination bytes are checked separately. The injected change establishes this case's cause, not the generic error. |
 | Export returned 0; fresh inspection accepts the exact supplied profile, capture ID and three envelopes | Only the fixture may proceed to replacement under its trusted-path assumptions. The report covers supplied rows; it does not establish authenticity, freshness, authority or a common snapshot. | `test_validated_promotion_and_fresh_caller_after_interruption`: success exits 0; destination equals the newer stage bytes and stage path is gone. These assertions establish handoff, not the report alone. |
 | Controlled exit 73 after inspection, before replacement | Retain stage, original references and earlier capture. A fresh caller must inspect again; the old report is insufficient. | Same test, interrupted case: destination is unchanged at the stop; a fresh caller revalidates and completes handoff. |
+| Valid stage and earlier inspection report survive, but exporter status is unavailable | Stop before inspection/replacement; do not infer export success from the stage or old report. | `test_unknown_export_status_after_interruption_stops_before_inspection`: explicit `unknown` exits 2, no stdout report, generic diagnostic; ordinary/tripwire callers preserve all inputs and directory entries. Only the test restores its known status for a fresh positive control. |
 | Stage changed or its original path became unavailable after that stop | Stop on fresh inspection failure. Do not recreate the missing stage or search for a substitute automatically. | `test_changed_stage_after_interruption_is_rejected_before_replacement` and `test_missing_stage_after_interruption_is_not_recreated_or_promoted`: exit 3, no report; altered/parked stage and earlier destination preserved. Restoring only the exact original stage permits fresh validation. |
 | One retained envelope is unavailable or malformed after that stop | Stop on fresh inspection failure. An available candidate cannot replace its required reference. | `test_missing_comparison_envelopes_after_interruption_are_not_regenerated` and `test_malformed_comparison_envelopes_after_interruption_are_not_promoted`: notes/requests/results tested separately; exit 3, no report; no regeneration. Truncated JSON and conflicting duplicate keys are declared cases, not general parser coverage. Returning only the exact original envelope permits fresh validation. |
 | Inspection accepted, but replacement of a nonempty directory failed | Report validation separately from failed replacement. Retain evidence; a retry must revalidate rather than trust the prior report. | `test_validated_stage_replacement_failure_and_fresh_caller_recovery`: exit 4 with a validation report; stage and protected directory member remain. A fresh caller aimed at the disposable file destination revalidates and succeeds. |
-| Leftover stage has unknown export status, reports conflict, or termination occurred during/after replacement | Unresolved and untested by this caller matrix. Do not infer success, failure or preservation, or proceed solely from parseable bytes/an old report. | No durable export receipt, attempt-to-input binding, conflicting-report resolution or ambiguous-replacement recovery test exists here. Evidence design is required before an installed recovery command. |
+| Reports conflict, or termination occurred during/after replacement | Unresolved and untested by this caller matrix. Do not infer success, failure or preservation, or proceed solely from parseable bytes/an old report. | No durable export receipt, attempt-to-input binding, conflicting-report resolution or ambiguous-replacement recovery test exists here. Evidence design is required before an installed recovery command. |
 
 Every tested scenario runs twice for each of five profiles in DELETE and WAL
 modes. Separate assertions check the earlier archive, retained envelopes,

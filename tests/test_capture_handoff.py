@@ -48,6 +48,9 @@ raise SystemExit(status)
 PROMOTE = DENY + '''import os
 from lumina_orion.capture_inspect import main
 stage,destination,status,checkpoint=sys.argv[1:5]
+if status=="unknown":
+    print("Capture handoff stopped: export status unavailable.",file=sys.stderr)
+    raise SystemExit(2)
 if int(status)!=0: raise SystemExit(2)
 status=main(sys.argv[5:])
 if status: raise SystemExit(3)
@@ -152,7 +155,34 @@ class CaptureHandoffTests(unittest.TestCase):
                                         self.assertEqual(destination.read_bytes(), earlier)
                                         self.assertEqual(stage.read_bytes(), staged)
                                         promote_args[3] = "go"
-                                        if case == "interrupted_changed":
+                                        if case == "interrupted_unknown_status":
+                                            # The test withholds its known status. Valid
+                                            # bytes and the old report cannot replace it.
+                                            promote_args[2] = "unknown"
+                                            guarded = PROMOTE.replace(
+                                                "status=main(sys.argv[5:])",
+                                                'raise AssertionError("inspection must not run")')
+                                            self.assertNotEqual(guarded, PROMOTE)
+                                            entries = set(folder.iterdir())
+                                            try:
+                                                for caller in (PROMOTE, guarded):
+                                                    rejected = child(caller, promote_args, stdout=subprocess.PIPE)
+                                                    self.assertEqual(rejected.returncode, 2)
+                                                    self.assertEqual(rejected.stdout, b"")
+                                                    self.assertEqual(rejected.stderr,
+                                                        b"Capture handoff stopped: export status unavailable.\n")
+                                                    self.assertEqual(stage.read_bytes(), staged)
+                                                    self.assertEqual(destination.read_bytes(), earlier)
+                                                    self.assertEqual(archive.read_bytes(), earlier)
+                                                    self.assertEqual({p: p.read_bytes() for p in retained}, retained)
+                                                    self.assertEqual(read_all(db), rows)
+                                                    self.assertEqual(db.read_bytes(), original)
+                                                    self.assertEqual(set(folder.iterdir()), entries)
+                                            finally:
+                                                # Fixture knowledge restored for a new
+                                                # positive control, not inferred from disk.
+                                                promote_args[2] = exported.returncode
+                                        elif case == "interrupted_changed":
                                             # Change only the stage after a successful
                                             # report. Keep the original envelopes fixed.
                                             changed = json.loads(staged)
@@ -284,6 +314,9 @@ class CaptureHandoffTests(unittest.TestCase):
 
     def test_changed_stage_after_interruption_is_rejected_before_replacement(self):
         self.exercise(("interrupted_changed",))
+
+    def test_unknown_export_status_after_interruption_stops_before_inspection(self):
+        self.exercise(("interrupted_unknown_status",))
 
     def test_missing_stage_after_interruption_is_not_recreated_or_promoted(self):
         self.exercise(("interrupted_missing",))
