@@ -1019,3 +1019,54 @@ and [replacement semantics](https://docs.python.org/3/library/os.html#os.replace
 replacement can fail across filesystems and, if successful, rename is atomic
 (a POSIX requirement). The fixture puts stage and destination in the same
 directory; this does not by itself prove crash durability.
+
+### Supplied handoff receipt validation (offline only)
+
+`lumina_orion.handoff_receipt.validate_handoff_receipt(profile, stage, receipt,
+capture_id=...)` validates a caller-supplied dictionary against exact immutable
+`bytes` (at most 1 MiB, including an empty stage). It performs no file, database,
+network or action I/O. It neither creates nor saves a receipt, and is not wired
+into the installed inspector or the synthetic `PROMOTE` caller above.
+
+The dictionary has exactly these fields:
+
+| Field | Required value |
+| --- | --- |
+| `version` | Integer `1`; Boolean/float values are rejected. |
+| `scheme` | `lumina-handoff-receipt-v1` |
+| `profile` | Canonical selected journal profile; caller selection is normalized using the existing profile validator. |
+| `capture_id` | Exact normalized caller-selected identity, bounded to 200 characters with valid UTF-8 and no control characters. Use an opaque label, not private paths or content. |
+| `stage_sha256` | Lowercase 64-character SHA-256 hex digest of the exact supplied bytes, including whitespace/newlines. |
+| `export_status` | Explicit `null` for unknown, or an exact signed 32-bit integer: zero declares success; nonzero declares failure. This bound is a project format choice, not a universal operating-system status specification. |
+
+A matching report says `status: supplied_stage_bytes_match` and separately
+`export_outcome: unknown`, `declared_success` or `declared_failure`. It returns a
+detached receipt copy. Missing receipts/fields, malformed values and mismatched
+identities/digests raise `ValueError`; callers must leave them unresolved rather
+than assume success. A missing status is rejected; explicit null remains unknown.
+Byte matching does not parse or validate stage contents, including empty bytes.
+
+Retain and select the reference independently; do not derive a new reference
+from a leftover stage to manufacture agreement. This function cannot establish
+that independence or observe what an exporter actually did. Altering only the
+supplied outcome can change the declared result; replacing both stage and
+receipt can still match. Accordingly authenticity, durability and authority are
+all reported as `not_assessed`. Matching never authorizes replacement, cleanup,
+restoration or erasure. Digests and opaque identifiers can still be linkable;
+this metadata is not anonymous. No signatures, receipt persistence, duplicate-key
+JSON parser, installed file adapter, concurrency protection or crash durability
+is added. A future file adapter would need strict parsing and a separate policy
+for conflicting or unavailable evidence before considering any action.
+
+`tests/test_handoff_receipt.py` covers the known SHA-256 `abc` vector, all outcome
+states, malformed schemas/types, byte and identity mismatches, all profile pairs,
+bounds, detached reports and denied I/O. Sixty fresh-process round trips span
+five profiles, DELETE/WAL, unknown/success/failure and two reads per case.
+Separate assertions preserve stage and retained-receipt bytes, all database rows
+and database bytes. These are invented fixtures and process restarts, not power
+loss, evidence of an actual exporter run, or a curriculum performance evaluation.
+
+Python's [hashlib documentation](https://docs.python.org/3/library/hashlib.html)
+defines hashing bytes and returning digests. [RFC 6973 section 7.1](https://www.rfc-editor.org/rfc/rfc6973.html#section-7.1)
+asks designers to consider identifiers, correlation and retention; limiting this
+format to binding metadata is a project interpretation, not a privacy guarantee.
