@@ -1053,9 +1053,9 @@ supplied outcome can change the declared result; replacing both stage and
 receipt can still match. Accordingly authenticity, durability and authority are
 all reported as `not_assessed`. Matching never authorizes replacement, cleanup,
 restoration or erasure. Digests and opaque identifiers can still be linkable;
-this metadata is not anonymous. No signatures, receipt persistence, duplicate-key
-JSON parser, installed file adapter, concurrency protection or crash durability
-is added. A future file adapter would need strict parsing and a separate policy
+this metadata is not anonymous. The dictionary validator adds no signatures, receipt persistence, installed
+file adapter, concurrency protection or crash durability. The byte decoder below
+supplies strict JSON parsing. A future file adapter would need strict parsing and a separate policy
 for conflicting or unavailable evidence before considering any action.
 
 `tests/test_handoff_receipt.py` covers the known SHA-256 `abc` vector, all outcome
@@ -1070,3 +1070,46 @@ Python's [hashlib documentation](https://docs.python.org/3/library/hashlib.html)
 defines hashing bytes and returning digests. [RFC 6973 section 7.1](https://www.rfc-editor.org/rfc/rfc6973.html#section-7.1)
 asks designers to consider identifiers, correlation and retention; limiting this
 format to binding metadata is a project interpretation, not a privacy guarantee.
+
+
+### Bounded receipt JSON inspection
+
+`inspect_handoff_receipt(profile, stage, payload, capture_id=...)` in
+`lumina_orion.handoff_receipt` accepts immutable receipt `bytes` of at most
+16 KiB (`MAX_RECEIPT_BYTES`), decodes strict UTF-8 and invokes the dictionary
+validator above. It returns the same detached report and performs no I/O.
+The 1 MiB stage limit and existing identity/schema/status rules still apply.
+No CLI, file adapter, persistence or recovery action is connected.
+
+The decoder reuses existing offline parsing helpers. It rejects duplicate
+decoded object keys (including escaped spellings and identical duplicate values),
+NaN/Infinity literals, every fractional or exponent-form number (including `0.0`,
+`0e0` and overflow such as `1e400`), invalid UTF-8, BOMs, unpaired surrogate
+escapes, trailing documents and malformed JSON. Rejecting all float syntax is a
+receipt-format choice: its only numeric fields require exact integers. Ordinary
+JSON whitespace, member ordering and equivalent string escapes are accepted.
+It does not hash or authenticate the original receipt encoding.
+
+Missing fields reject; explicit `export_status: null` remains `unknown`. A
+rejected receipt does not prove that its underlying export failed. Parse,
+schema, binding and recursion failures produce one generic `ValueError` with
+suppressed exception context; the exposed message includes neither source text
+nor the internal cause. Callers must not inspect/log exception internals or
+assume this diagnostic identifies a particular failure. This bound limits input
+bytes; it is not a universal CPU/memory, parser-depth or hostile-host guarantee.
+
+Tests cover alternate encodings, all outcomes, numeric/Unicode/schema failures,
+exact byte bounds, detached reports, all profile pairs and denied I/O. One
+hundred fresh-process readers span five profiles, DELETE/WAL and two attempts:
+60 valid reads preserve unknown/success/failure claims, while 40 reads reject
+duplicate-status or overflowing-status JSON. Separate assertions preserve raw
+receipt/stage bytes, database bytes and every profile's original rows. Changing
+a well-formed supplied outcome or both supplied stage and receipt can still
+validate. Authenticity, durability and authority remain `not_assessed`. These
+are synthetic fixtures, not measured learning gains or actual exporter evidence.
+
+[Python's json documentation](https://docs.python.org/3/library/json.html)
+describes last-value duplicate handling and extension numbers in default
+decoding, and hooks for custom behavior. [RFC 8259 sections 4 and 6](https://www.rfc-editor.org/rfc/rfc8259.html)
+recommend unique member names and exclude NaN/Infinity; duplicate rejection and
+integer-only receipt syntax are deliberately stricter project policies.
