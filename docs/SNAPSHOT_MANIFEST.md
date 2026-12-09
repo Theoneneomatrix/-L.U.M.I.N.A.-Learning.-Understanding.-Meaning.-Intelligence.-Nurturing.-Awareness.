@@ -999,12 +999,13 @@ against the selected profile. Missing/malformed-reference cases additionally
 check directory entries and parked originals. These preservation observations
 are fixture assertions, not consequences inferred from an error message.
 
-**Fixture-only prerequisite:** `PROMOTE` receives the exporter status as an
-argument supplied by the test, including after restart. Nothing persists or
-authenticates that status or binds a receipt to a leftover stage. The fresh
+**Fixture-only prerequisite:** the legacy `PROMOTE` mode receives the exporter
+status as an argument supplied by the test, including after restart. Its fresh
 process tests establish reinspection under that supplied fact, not recovery of
-export success from disk. No row above authorizes deletion, application of a
-removal request, cleanup, or restoration of real archives.
+export success from disk. The separate receipt mode below checks a fixture-created
+claim against staged bytes; neither mode supplies an installed persistence or
+authentication protocol. No row above authorizes deletion, application of a removal
+request, cleanup, or restoration of real archives.
 
 This bounded single-writer fixture assumes a trusted directory and unchanged
 inputs between checking and replacing. It does not handle hostile symlink or
@@ -1025,8 +1026,8 @@ directory; this does not by itself prove crash durability.
 `lumina_orion.handoff_receipt.validate_handoff_receipt(profile, stage, receipt,
 capture_id=...)` validates a caller-supplied dictionary against exact immutable
 `bytes` (at most 1 MiB, including an empty stage). It performs no file, database,
-network or action I/O. It neither creates nor saves a receipt, and is not wired
-into the installed inspector or the synthetic `PROMOTE` caller above.
+network or action I/O. It neither creates nor saves a receipt. The installed
+inspector remains separate; a test-only `PROMOTE` receipt mode is described below.
 
 The dictionary has exactly these fields:
 
@@ -1113,3 +1114,47 @@ describes last-value duplicate handling and extension numbers in default
 decoding, and hooks for custom behavior. [RFC 8259 sections 4 and 6](https://www.rfc-editor.org/rfc/rfc8259.html)
 recommend unique member names and exclude NaN/Infinity; duplicate rejection and
 integer-only receipt syntax are deliberately stricter project policies.
+
+
+### Receipt gate in the synthetic interrupted handoff
+
+The `receipt` mode of `PROMOTE` in `tests/test_capture_handoff.py` loads a
+fixture-owned receipt and stage with their respective byte bounds, selects the
+profile/capture identity from the inspection arguments, and calls
+`inspect_handoff_receipt` before invoking the capture inspector. Only
+`declared_success` permits this trusted fixture to continue. Missing/unreadable,
+invalid, unknown, non-success or mismatched evidence stops with exit 2, empty
+stdout and one generic receipt-unavailable diagnostic. That message does not
+identify the cause or establish failure of the original exporter. The legacy
+status-argument mode and its 360 scenarios remain unchanged.
+
+`tests/test_capture_handoff_receipt.py` adds 100 separate scenarios: five profiles
+by DELETE/WAL by five cases by two attempts. A real fixture export first returns
+0; only the test creates its receipt using those known bytes and status, retaining
+an exact independent copy. The caller inspects, prints its limited comparison
+report and exits 73 before replacement. The test then withholds the receipt or
+supplies an identical duplicate status member, null status, nonzero status or a
+foreign profile, keeping the stage and original comparison envelopes fixed.
+
+Ordinary callers and callers with a raising inspection mock produce 200
+refusals. Separate assertions preserve stage, destination, earlier archive, all
+retained envelopes, the exact faulty/absent receipt state, retained receipt copy,
+database bytes/all rows and directory entries. The mock demonstrates refusal
+before inspection is reached. Returning only the retained receipt activates the
+same mock in 100 positive controls: it raises before replacement, proving the
+tripwire is live. Another 100 fresh ordinary callers must reinspect before
+successful fixture replacement. The comparison report matches the selected
+profile; receipt/reference, archives, envelopes and database originals survive.
+
+These are disposable synthetic files in trusted, single-writer directories. A
+receipt created by this test is a supplied assertion, not authenticated exporter
+evidence. A matching claim alone neither authorizes a real action nor proves
+what happened before restart. There is no installed recovery/file adapter,
+production receipt persistence, conflicting-evidence adjudication, hostile-swap
+protection, cleanup policy or crash-durability guarantee. Full reconciliation and
+independent curriculum evaluation remain unfinished.
+
+Python documents [default JSON duplicate handling](https://docs.python.org/3/library/json.html)
+and [raising mock side effects](https://docs.python.org/3/library/unittest.mock.html).
+The fixture uses the existing strict decoder and a raising inspection mock to
+observe the gate boundary; preservation requires its separate byte/row assertions.
