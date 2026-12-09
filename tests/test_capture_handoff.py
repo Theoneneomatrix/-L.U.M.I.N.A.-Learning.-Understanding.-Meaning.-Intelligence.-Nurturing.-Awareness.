@@ -48,6 +48,22 @@ raise SystemExit(status)
 PROMOTE = DENY + '''import os
 from lumina_orion.capture_inspect import main
 stage,destination,status,checkpoint=sys.argv[1:5]
+if status=="receipt":
+    from lumina_orion.handoff_receipt import inspect_handoff_receipt, MAX_RECEIPT_BYTES, MAX_STAGE_BYTES
+    receipt=sys.argv.pop(5)
+    args=sys.argv[5:]
+    try:
+        profile=args[args.index("--profile")+1]
+        identity=args[args.index("--capture-id")+1]
+        with open(receipt,"rb") as stream: payload=stream.read(MAX_RECEIPT_BYTES+1)
+        with open(stage,"rb") as stream: staged=stream.read(MAX_STAGE_BYTES+1)
+        report=inspect_handoff_receipt(profile,staged,payload,capture_id=identity)
+        if report["export_outcome"]!="declared_success": raise ValueError("No supplied success claim")
+    except (OSError,ValueError,IndexError):
+        print("Capture handoff stopped: receipt evidence unavailable.",file=sys.stderr)
+        raise SystemExit(2)
+    # Trusted test fixture policy only; the supplied claim is not authenticated.
+    status="0"
 if status=="unknown":
     print("Capture handoff stopped: export status unavailable.",file=sys.stderr)
     raise SystemExit(2)
