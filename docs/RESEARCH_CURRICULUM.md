@@ -67,6 +67,28 @@ Python callers can use `exercises(split)` and
 `grade(submission, profile="orion", split="practice")`. These return independent
 data structures without modifying the submission or stored catalog.
 
+## Recording a reproducible baseline
+
+Before grading, save the exact submission and its authorship context separately
+from the exercise catalog. Record the repository commit, curriculum/split/rubric
+versions, task prompt, available sources, prior exposure to public answers or
+reference tests, and any hints or assistance. If the model revision is unavailable,
+say so. An exposed attempt must not be reported as an unseen holdout.
+
+Keep the initial submission unchanged after feedback. Retain the raw grader
+report, wrong and missing decisions (or an explicit empty list), runtime version,
+input/report hashes, and a reproduction recipe. Use a fresh process to check that
+the same input produces the same report and leaves the input unchanged. Keep a
+profile-mismatch rejection check separate from the score; profile labels are not
+access controls or separate learners.
+
+A later attempt needs its own submission, report and assistance record. Report
+the measured score change only for a comparable protocol; without a prior
+comparable baseline, improvement is not measured. Identical reruns establish
+reproducibility, not learning. Preserve failed cases before considering exercise
+or rubric changes, and version any such changes rather than replacing the
+baseline. Submissions, reports and individual feedback remain private.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and
