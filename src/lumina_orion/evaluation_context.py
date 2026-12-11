@@ -133,3 +133,44 @@ def require_evaluation_context(profile: str, submission_raw: bytes, report_raw: 
             actual, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False):
         raise ValueError("Evaluation context binding conflict")
     return actual
+
+
+def decode_evaluation_context(profile: str, raw: bytes) -> dict:
+    """Decode a bounded retained envelope without reading files or payloads.
+
+    Check v1 shape, profile and internal digest only. The caller must still use
+    require_evaluation_context against candidate bytes and declared context.
+    A self-consistent envelope does not establish authenticity or permission.
+    Keep the original raw bytes separately; this function never rewrites them.
+    """
+    try:
+        if type(profile) is not str or profile not in PROFILES:
+            raise ValueError("Choose a configured profile")
+        envelope = _object(raw)
+        if (set(envelope) != _FIELDS
+                or type(envelope["version"]) is not int or envelope["version"] != 1
+                or type(envelope["rubric_version"]) is not int or envelope["rubric_version"] != 1
+                or envelope["scheme"] != SCHEME or envelope["profile"] != profile
+                or envelope["curriculum_id"] != CURRICULUM_ID
+                or envelope["split"] not in SPLITS):
+            raise ValueError("Invalid envelope identity, version or shape")
+        envelope["context"] = _context(envelope["context"])
+        for field in ("submission_sha256", "report_sha256", "binding_sha256"):
+            value = envelope[field]
+            if (type(value) is not str or len(value) != 64
+                    or any(char not in "0123456789abcdef" for char in value)):
+                raise ValueError("Invalid envelope digest")
+        encoded = json.dumps(envelope, sort_keys=True, ensure_ascii=True,
+                             separators=(",", ":"), allow_nan=False).encode("ascii")
+        if len(encoded) > CONTEXT_LIMIT:
+            raise ValueError("Canonical envelope exceeds byte limit")
+        body = {key: value for key, value in envelope.items() if key != "binding_sha256"}
+        encoded_body = json.dumps(body, sort_keys=True, ensure_ascii=True,
+                                  separators=(",", ":"), allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(SCHEME.encode("ascii") + b"\0" + encoded_body).hexdigest()
+        if envelope["binding_sha256"] != digest:
+            raise ValueError("Envelope digest conflict")
+        return envelope
+    except (ValueError, RecursionError):
+        # Deliberately omit private source text and internal parsing diagnostics.
+        raise ValueError("Invalid, ambiguous or mismatched evaluation context envelope") from None

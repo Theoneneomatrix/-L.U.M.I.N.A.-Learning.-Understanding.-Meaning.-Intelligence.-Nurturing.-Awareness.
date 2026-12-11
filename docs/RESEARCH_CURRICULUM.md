@@ -140,6 +140,35 @@ permission, inspection completion, retention policy or durable storage is
 established. Metadata and hashes can remain linkable; keep real evaluation
 records private. The grader, exercise catalog and scoring rubric are unchanged.
 
+## Decoding a retained evaluation envelope
+
+Use `decode_evaluation_context(profile, envelope_raw)` before passing a saved
+reference to `require_evaluation_context`. The new function takes exact UTF-8
+JSON `bytes` (1..100000 bytes), returns detached data, and performs no file,
+database, model or network operations. Retain the original bytes separately;
+this decoder does not rewrite, save or replace them.
+
+It rejects duplicate decoded keys at any level, non-finite numbers (including
+float overflow), invalid UTF-8, unsupported shapes, unknown fields, and versions
+other than exact integer 1. Both envelope and rubric versions reject booleans,
+floats and strings. Current scheme, curriculum, requested profile and supported
+split must match. Context follows the existing exact four-field contract, with
+no defaults for missing exposure or assistance. Digests must be 64 lowercase
+hexadecimal characters. The existing canonical ASCII size limit also applies;
+Unicode escaping can make this larger than the raw UTF-8 input.
+
+Key order, JSON whitespace and equivalent Unicode escaping in the envelope may
+vary; exact decoded identifier text and source order remain significant. Its
+internal digest is recomputed under the unchanged v1 scheme. This checks
+self-consistency only: someone replacing declarations and the digest can pass.
+It does not compare submission/report bytes, authenticate an envelope, regrade
+scores, observe completed work or establish understanding. Still compare the
+candidate using `require_evaluation_context` and an independently retained
+reference. Foreign-profile refusal checks labels, not access control.
+
+There is no installed CLI, file adapter, durable-storage guarantee or journal
+integration for these helpers. Real evaluation records remain private.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and
