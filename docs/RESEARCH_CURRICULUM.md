@@ -89,6 +89,57 @@ reproducibility, not learning. Preserve failed cases before considering exercise
 or rubric changes, and version any such changes rather than replacing the
 baseline. Submissions, reports and individual feedback remain private.
 
+## Offline evaluation context bindings
+
+`lumina_orion.evaluation_context` adds two pure Python functions:
+`bind_evaluation_context(profile, submission_raw, report_raw, context=context)`
+and `require_evaluation_context(profile, submission_raw, report_raw, expected,
+context=context)`. They perform no file, database, network or model operations.
+The caller retains the original byte inputs and returned envelope separately;
+the helper does not save them or overwrite an earlier attempt.
+
+Supply exact UTF-8 JSON `bytes`, each 1..100000 bytes. Duplicate keys, non-finite
+numbers, invalid encoding, and mismatched current curriculum/profile/split/version
+identity fields are rejected. The helper does **not** validate answers or regrade
+the report: compatible identity fields do not establish that grading completed or
+that the reported score is correct. Other payload fields remain opaque JSON.
+
+Context requires exactly these four fields:
+
+```json
+{
+  "prompt_version": "fixture-prompt:1",
+  "source_versions": [{"locator": "fixture:catalog", "version": "public-v1"}],
+  "exposure": "disclosed",
+  "assistance": "none_declared"
+}
+```
+
+`exposure` is `disclosed`, `none_declared`, or `unknown`; `assistance` is
+`provided`, `none_declared`, or `unknown`. These are declarations, not verified
+conditions. Retain the actual exposure/assistance details with the private attempt
+record. An explicit empty source list is allowed; omission is rejected. Source
+order and exact identifier text matter. There are at most 64 source declarations;
+prompt/source versions are at most 200 UTF-8 bytes and locators at most 2000.
+The complete canonical envelope is limited to 100000 ASCII bytes.
+
+The v1 scheme binds SHA-256 digests of the exact submission/report bytes and the
+detached context to the supported curriculum identity. Its own domain-separated
+digest uses ASCII JSON with sorted keys, compact separators, ASCII escaping and
+non-finite output disabled. This is a local scheme, not a general JSON
+canonicalization standard. Even a whitespace-only input edit conflicts with a
+retained envelope. A prompt/source version or assistance-label change requires a
+separate envelope; the existing reference must not be regenerated from a candidate
+merely to make verification succeed.
+
+Matching proves only agreement with the supplied reference. Replacing both the
+candidate and reference bypasses the comparison. Source locators are never
+opened; version declarations do not authenticate their content. Profile matching
+is not access control. No authorship, independent understanding, learning gain,
+permission, inspection completion, retention policy or durable storage is
+established. Metadata and hashes can remain linkable; keep real evaluation
+records private. The grader, exercise catalog and scoring rubric are unchanged.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and
