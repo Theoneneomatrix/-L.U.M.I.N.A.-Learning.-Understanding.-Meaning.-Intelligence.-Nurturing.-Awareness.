@@ -124,6 +124,7 @@ class EvaluationContextTests(unittest.TestCase):
         variants = [None, {}, {**bound, "version": True}, {**bound, "rubric_version": True},
                     {**bound, "binding_sha256": "0" * 64}, {**bound, "extra": 1},
                     {**bound, "context": {**ctx, "assistance": "provided"}},
+                    {**bound, "context": {**ctx, "source_versions": tuple(ctx["source_versions"])}},
                     {**bound, "context": {"nested": object()}}]
         for expected in variants:
             with self.assertRaises(ValueError):

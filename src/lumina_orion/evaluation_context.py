@@ -121,8 +121,9 @@ def require_evaluation_context(profile: str, submission_raw: bytes, report_raw: 
             or type(expected["version"]) is not int or expected["version"] != 1
             or type(expected["rubric_version"]) is not int or expected["rubric_version"] != 1):
         raise ValueError("Invalid expected evaluation context envelope")
+    _context(expected["context"])
     actual = bind_evaluation_context(profile, submission_raw, report_raw, context=context)
-    # Canonical JSON comparison also rejects Python values equal across distinct types.
+    # Canonical JSON comparison also distinguishes boolean and integer values.
     try:
         wanted = json.dumps(expected, sort_keys=True, ensure_ascii=True,
                             separators=(",", ":"), allow_nan=False)
