@@ -169,6 +169,28 @@ reference. Foreign-profile refusal checks labels, not access control.
 There is no installed CLI, file adapter, durable-storage guarantee or journal
 integration for these helpers. Real evaluation records remain private.
 
+## Inspecting candidate bytes against a retained envelope
+
+`inspect_evaluation_context(profile, submission_raw, report_raw, expected_raw,
+context=context)` composes the decoder and verifier. It finishes decoding and
+validating the retained reference before candidate JSON parsing begins. A malformed
+or foreign-profile reference refuses before that candidate boundary is entered.
+It never regenerates the reference to make a conflict disappear.
+
+The function performs no I/O and returns a detached matching envelope only after
+both stages return normally. Invalid input or a comparison conflict raises
+`ValueError` with a fixed message that omits private input and parser diagnostics.
+Other unexpected exceptions propagate; they must not be interpreted as matches.
+An entered call, a partial parse, cleanup, or a caller's process exit code is not
+evidence of a returned comparison result. Refusal does not establish any wider
+task outcome, export failure, or change to stored files.
+
+All existing byte limits, exact-context rules and interpretation limits apply.
+Matching is not score validation, source authenticity, independent understanding
+or permission. Profile checks remain label consistency, not access control.
+The caller must retain the reference independently and preserve its original
+bytes. No CLI, file adapter, database integration or external access is added.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and
