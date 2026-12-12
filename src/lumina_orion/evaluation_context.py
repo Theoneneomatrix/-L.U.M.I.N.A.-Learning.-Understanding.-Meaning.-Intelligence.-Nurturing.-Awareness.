@@ -174,3 +174,18 @@ def decode_evaluation_context(profile: str, raw: bytes) -> dict:
     except (ValueError, RecursionError):
         # Deliberately omit private source text and internal parsing diagnostics.
         raise ValueError("Invalid, ambiguous or mismatched evaluation context envelope") from None
+
+
+def inspect_evaluation_context(profile: str, submission_raw: bytes, report_raw: bytes,
+                               expected_raw: bytes, *, context: dict) -> dict:
+    """Decode the retained reference before parsing candidate payloads; no I/O.
+
+    Return only a completed byte/context comparison. Refusal leaves wider task
+    outcomes unknown. Matching is not grading, authenticity or permission.
+    """
+    try:
+        expected = decode_evaluation_context(profile, expected_raw)
+        return require_evaluation_context(profile, submission_raw, report_raw,
+                                          expected, context=context)
+    except ValueError:
+        raise ValueError("Invalid or conflicting evaluation context inspection") from None
