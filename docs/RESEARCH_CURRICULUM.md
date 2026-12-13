@@ -191,6 +191,18 @@ or permission. Profile checks remain label consistency, not access control.
 The caller must retain the reference independently and preserve its original
 bytes. No CLI, file adapter, database integration or external access is added.
 
+## Real grader report integration coverage
+
+The restart integration test retains a report from the unchanged real grader
+with two wrong and two missing decisions: 5/9 correct, two missing. Across all
+five profile labels, fresh processes return identical inspection results and
+retain every decision and original fixture byte. Foreign labels and an altered
+score against the original reference refuse. Replacing both the report and its
+reference passes byte comparison, while separate regrading still returns 5/9.
+This control demonstrates that inspection does not validate scores. Fixture
+answers are authored and exposed; this is software coverage, not a learning
+evaluation, authenticity check or durable-storage guarantee.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and
