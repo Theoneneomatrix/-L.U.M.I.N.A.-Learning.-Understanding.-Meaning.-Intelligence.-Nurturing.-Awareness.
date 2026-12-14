@@ -203,6 +203,32 @@ This control demonstrates that inspection does not validate scores. Fixture
 answers are authored and exposed; this is software coverage, not a learning
 evaluation, authenticity check or durable-storage guarantee.
 
+## Checking agreement with the current grader
+
+`check_evaluation_report(profile, submission_raw, report_raw, split=split)`
+separately regrades a supplied submission using the unchanged grader and compares
+the complete report. It performs no I/O or storage and neither reads nor rebuilds
+a retained context reference. Keep the original bytes with the caller.
+
+Both inputs follow the existing strict 1..100000-byte UTF-8 JSON-object decoder.
+Invalid JSON, invalid submissions and mismatched profile/curriculum/split/rubric
+identities raise a fixed `ValueError` without private diagnostics. Unexpected
+exceptions propagate. A valid-identity report with conflicting values, missing or
+extra content returns an explicit Boolean `report_consistent=False`. Normal
+return with False differs from an unavailable check that raises.
+
+Comparison ignores object key order, whitespace and equivalent JSON escapes.
+Array order and exact decoded Boolean/integer/float distinctions remain
+significant (including the JSON representation of signed zero). The detached
+result declares scope `agreement_with_current_grader_only`; a nonempty result
+dictionary is truthy even when its `report_consistent` field is False.
+
+A report can agree at 1/9 correct with seven missing decisions. Replacing a
+forged report and byte reference may pass context inspection while this separate
+check returns False. Agreement is not authenticity, independent understanding,
+learning gain, access control or permission. No installed CLI or combined
+inspection gate is added; the grader, rubric and exercises are unchanged.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and

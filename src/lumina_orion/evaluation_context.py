@@ -5,7 +5,7 @@ import hashlib
 import json
 import math
 
-from .curriculum import CURRICULUM_ID, INPUT_LIMIT, SPLITS
+from .curriculum import CURRICULUM_ID, INPUT_LIMIT, SPLITS, grade
 from .memory import PROFILES
 
 SCHEME = "lumina-evaluation-context-sha256-v1"
@@ -189,3 +189,32 @@ def inspect_evaluation_context(profile: str, submission_raw: bytes, report_raw: 
                                           expected, context=context)
     except ValueError:
         raise ValueError("Invalid or conflicting evaluation context inspection") from None
+
+
+def check_evaluation_report(profile: str, submission_raw: bytes, report_raw: bytes, *, split: str) -> dict:
+    """Compare a report with unchanged regrading; no byte binding, I/O or storage.
+
+    Return an explicit Boolean report_consistent, even for low-scoring answers.
+    Invalid input/identity raises; a well-formed conflicting report returns False.
+    Agreement is not authenticity, independent understanding or permission.
+    """
+    try:
+        if type(profile) is not str or profile not in PROFILES or type(split) is not str or split not in SPLITS:
+            raise ValueError("Invalid requested identity")
+        submission, report = _object(submission_raw), _object(report_raw)
+        expected = grade(submission, profile=profile, split=split)
+        if (report.get("profile") != profile or report.get("split") != split
+                or report.get("curriculum_id") != CURRICULUM_ID
+                or type(report.get("rubric_version")) is not int or report["rubric_version"] != 1):
+            raise ValueError("Invalid report identity")
+        # Sorted JSON ignores object key order but preserves list order and
+        # Boolean/integer/float distinctions that ordinary dict equality loses.
+        def canonical(value):
+            return json.dumps(value, sort_keys=True, ensure_ascii=True,
+                              separators=(",", ":"), allow_nan=False)
+        consistent = canonical(report) == canonical(expected)
+        return {"version": 1, "curriculum_id": CURRICULUM_ID, "rubric_version": 1,
+                "profile": profile, "split": split, "report_consistent": consistent,
+                "scope": "agreement_with_current_grader_only"}
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid evaluation report check") from None
