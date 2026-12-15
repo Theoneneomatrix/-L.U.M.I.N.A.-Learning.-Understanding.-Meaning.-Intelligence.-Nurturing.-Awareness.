@@ -229,6 +229,26 @@ check returns False. Agreement is not authenticity, independent understanding,
 learning gain, access control or permission. No installed CLI or combined
 inspection gate is added; the grader, rubric and exercises are unchanged.
 
+## Combined restart observation coverage
+
+A test-only caller runs retained byte/context inspection before the separate
+report-consistency check. Seventy fresh processes cover all five profile labels:
+twenty consistent 5/9 reports (including recovery runs), ten altered reports
+rejected against the original reference, ten forged reports matching a replaced
+reference but returning `report_consistent=False`, ten injected grader failures,
+and twenty foreign-label refusals. Refused inspection never calls the report
+checker. Failure leaves report assessment unavailable, not False; a later normal
+restart still agrees with the original low-scoring report.
+
+Paired observations match. Every run preserves all fixture bytes and directory
+entries, including wrong/missing decisions, both reports, the independently
+retained reference and an earlier destination. Expected wrong/missing decisions
+and aggregate scores are explicitly asserted against the public scenarios.
+These are authored software fixtures, not an unseen learning assessment or proof
+of user understanding. No combined production gate, storage adapter or CLI is
+added. Ordinary process restarts do not establish power-loss durability, access
+control or freedom from errors shared with the unchanged grader.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and
