@@ -249,6 +249,36 @@ of user understanding. No combined production gate, storage adapter or CLI is
 added. Ordinary process restarts do not establish power-loss durability, access
 control or freedom from errors shared with the unchanged grader.
 
+## Comparing saved attempts offline
+
+`evaluation_comparison.compare_evaluation_attempts(profile,
+before_submission_raw, before_report_raw, after_submission_raw, after_report_raw,
+split=split, before_context=before_context, after_context=after_context)` is a
+pure Python helper. Supply exact saved bytes and the existing context declaration
+shape (prompt/source versions, exposure and assistance). It validates each report
+with `check_evaluation_report` before comparing. Both attempts must belong to the
+requested profile, current curriculum, split and rubric version; inconsistent or
+invalid inputs raise a fixed `ValueError`. Unexpected checker failures propagate.
+No partial comparison or zero delta is returned on refusal or failure.
+
+The detached result contains before/after correct and missing counts, total,
+`correct_delta` (points), `score_delta` (fraction), and changed decisions with their
+answers and correctness flags. A zero delta may still contain changed decisions,
+including gains offset by losses. Missing answers remain explicit null values.
+Separate identity fields report exact submission/report byte equality, equality
+of validated declared context, and each newly computed context binding digest.
+Different serialization can change byte identity without changing any decision.
+Changed assistance or exposure is reported, not silently treated as equivalent.
+
+These computed digests are not independently retained reference checks. Context
+is supplied by the caller and is not authenticated. Comparison uses the current
+grader for both attempts and refuses historical incompatible identities; it does
+not replay old rubric implementations or establish that the grader is correct.
+Keep original submissions, reports, context and any independent references.
+The helper performs no file I/O, storage, model calls or network access and adds
+no CLI, permission gate or automatic learning judgment. A positive delta is only
+a change on this fixed synthetic rubric, not evidence of understanding or learning.
+
 ## Next validation step
 
 Collect a separately authored synthetic answer attempt, retain it unchanged, and
