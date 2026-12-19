@@ -251,6 +251,38 @@ control or freedom from errors shared with the unchanged grader.
 
 ## Comparing saved attempts offline
 
+### Read-only command
+
+From a checkout with `PYTHONPATH=src`, run:
+
+```text
+python -m lumina_orion.evaluation_comparison orion --split evaluation --before-submission before.json --before-report before-report.json --before-context before-context.json --after-submission after.json --after-report after-report.json --after-context after-context.json
+```
+
+All six paths and the requested profile/split are required. Context files contain
+the four-field context declaration shown above, not retained binding envelopes.
+Each explicit file is opened in binary read mode and read at most 100001 bytes;
+only 1..100000 bytes are accepted. Context uses the same strict duplicate-key,
+finite-number JSON-object decoder as submissions/reports. Missing fields have no
+defaults. The existing helper validates identity and report consistency before
+comparison; the command never changes the grader or exercises.
+
+Success exits 0 and prints one complete JSON comparison. Expected input/file
+errors exit 2, print a fixed diagnostic on stderr and leave stdout empty.
+Unexpected failures propagate without a success result. Help/argument errors use
+argparse diagnostics. There is no destination option, journal/database write,
+network/model call or automatic correction of declarations. Keep input records
+private and preserve original context separately from corrections or later
+reconstructions. Caller-controlled shell redirection can overwrite files; do not
+redirect output onto an input or an existing retained record.
+
+The command compares current-rubric scores and declared context only. It does not
+authenticate sources, verify an independently retained reference, establish
+learning, decide whether assistance was appropriate, or confer access control.
+Fresh-process tests cover both splits and all profiles using invented fixtures;
+restart agreement is not power-loss durability. Other context/inspection helpers
+remain Python-only APIs.
+
 `evaluation_comparison.compare_evaluation_attempts(profile,
 before_submission_raw, before_report_raw, after_submission_raw, after_report_raw,
 split=split, before_context=before_context, after_context=after_context)` is a
@@ -275,8 +307,9 @@ is supplied by the caller and is not authenticated. Comparison uses the current
 grader for both attempts and refuses historical incompatible identities; it does
 not replay old rubric implementations or establish that the grader is correct.
 Keep original submissions, reports, context and any independent references.
-The helper performs no file I/O, storage, model calls or network access and adds
-no CLI, permission gate or automatic learning judgment. A positive delta is only
+The helper performs no file I/O, storage, model calls or network access; the
+separate read-only command above handles files. Neither provides a permission
+gate or automatic learning judgment. A positive delta is only
 a change on this fixed synthetic rubric, not evidence of understanding or learning.
 
 ## Next validation step
