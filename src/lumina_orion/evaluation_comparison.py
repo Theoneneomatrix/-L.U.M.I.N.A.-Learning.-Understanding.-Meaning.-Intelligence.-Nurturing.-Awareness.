@@ -1,9 +1,12 @@
 """Pure comparisons of saved attempts against the current offline rubric."""
 from __future__ import annotations
 
+import argparse
 import json
 
-from .evaluation_context import bind_evaluation_context, check_evaluation_report
+from .curriculum import INPUT_LIMIT, SPLITS
+from .memory import PROFILES
+from .evaluation_context import _object, bind_evaluation_context, check_evaluation_report
 
 
 def compare_evaluation_attempts(profile: str, before_submission_raw: bytes,
@@ -51,3 +54,37 @@ def compare_evaluation_attempts(profile: str, before_submission_raw: bytes,
                          "declared_context_equal": before_binding["context"] == after_binding["context"],
                          "before_binding_sha256": before_binding["binding_sha256"],
                          "after_binding_sha256": after_binding["binding_sha256"]}}
+
+
+def _read(path: str) -> bytes:
+    with open(path, "rb") as stream:
+        raw = stream.read(INPUT_LIMIT + 1)
+    if not 0 < len(raw) <= INPUT_LIMIT:
+        raise ValueError("Invalid input size")
+    return raw
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Read six explicit local files; emit only a completed comparison."""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("profile", choices=PROFILES)
+    parser.add_argument("--split", choices=SPLITS, required=True)
+    for side in ("before", "after"):
+        for kind in ("submission", "report", "context"):
+            parser.add_argument(f"--{side}-{kind}", required=True)
+    args = parser.parse_args(argv)
+    try:
+        result = compare_evaluation_attempts(
+            args.profile, _read(args.before_submission), _read(args.before_report),
+            _read(args.after_submission), _read(args.after_report), split=args.split,
+            before_context=_object(_read(args.before_context)),
+            after_context=_object(_read(args.after_context)))
+        output = json.dumps(result, sort_keys=True, ensure_ascii=True, allow_nan=False)
+    except (OSError, ValueError, RecursionError):
+        parser.exit(2, "Evaluation comparison refused: invalid, unreadable or incompatible inputs\n")
+    print(output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
