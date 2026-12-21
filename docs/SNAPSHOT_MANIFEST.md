@@ -1158,3 +1158,36 @@ Python documents [default JSON duplicate handling](https://docs.python.org/3/lib
 and [raising mock side effects](https://docs.python.org/3/library/unittest.mock.html).
 The fixture uses the existing strict decoder and a raising inspection mock to
 observe the gate boundary; preservation requires its separate byte/row assertions.
+
+### Conflicting supplied receipts after interruption
+
+`tests/test_capture_handoff_conflict.py` adds a test-only `receipt-pair` caller
+derived from `PROMOTE`; the existing caller and production modules are unchanged.
+It validates both bounded supplied receipts against the selected profile,
+capture identity and exact stage bytes before comparing their decoded claims.
+Different claims stop with exit 2, empty stdout and a generic
+receipt-pair-unavailable-or-conflicting diagnostic before capture inspection or
+replacement. That message does not diagnose which input failed or prove the
+export failed. This fixture policy neither selects a winning claim nor supplies
+authenticated evidence, an approval process or an installed recovery command.
+
+For each profile in DELETE and WAL modes, an actual fixture export returns 0.
+The test constructs success and failure claims for those same bytes and verifies
+that both are individually well-formed. A single-claim caller first exits 73
+after inspection and before replacement. Fresh pair callers then refuse in both
+evidence orders, twice each, with ordinary and raising-tripwire inspectors:
+80 refusals across 40 scenario repetitions. The live tripwire proves inspection
+is not reached on these conflicting inputs.
+
+Ten separate agreeing-input tripwire controls reach inspection and raise; ten
+ordinary controls re-inspect and stop at checkpoint 73 without replacing.
+These controls deliberately select agreeing fixture claims; they do not resolve
+the still-retained contradictory claim or authorize ignoring it. Every refusal
+and control separately checks all receipt/reference, stage, destination, earlier
+archive and envelope bytes, directory entries, database bytes and all profile
+rows. Nothing is cleaned up or promoted by these new cases. Only disposable
+synthetic files in trusted single-writer directories are used.
+
+The caller sees only its explicitly supplied pair. Discovery of omitted evidence,
+conflict adjudication, hostile swaps, concurrent writers, ambiguous replacement,
+crash durability and full removal/restore reconciliation remain unfinished.
