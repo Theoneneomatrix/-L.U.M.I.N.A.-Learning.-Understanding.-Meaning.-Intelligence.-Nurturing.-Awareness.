@@ -301,3 +301,32 @@ dispatch workflows. An available authenticated interface with those capabilities
 or local operator action is required to activate that route. A ChatGPT subscription
 does not itself supply a credential to this application. No new key was created
 and no paid API call was made while adding this journal.
+
+### Compare explicitly supplied handoff receipts
+
+`handoff_receipt.compare_handoff_receipts(profile, stage, payloads, capture_id=...)`
+compares a nonempty exact list of at most 16 receipt byte strings. Each receipt
+keeps the existing 16 KiB strict UTF-8 JSON limit; stage bytes keep the 1 MiB limit.
+All supplied receipts must validate against the same selected profile, exact stage
+bytes and capture identity before any comparison report is returned. Invalid
+input raises `ValueError("Invalid supplied handoff receipt comparison")`, including
+invalid evidence appearing after an otherwise conflicting pair. No partial report
+or source text is returned on error.
+
+The detached report labels `supplied_claims_agree` only when every validated
+`export_status` integer/null is equal; otherwise `supplied_claims_conflict`.
+Two distinct failure codes conflict even though both individually declare failure.
+Matching nulls are agreement about an unknown outcome, not success. Receipt reports
+retain input order and repeated claims; repeats establish no independent evidence.
+Whitespace/member order differences accepted by the existing decoder do not make
+claims different. Inputs remain unchanged. Empty input is invalid, never vacuous
+agreement. This is a supplied-only comparison, with authenticity, completeness,
+durability and authority explicitly not assessed. Agreement does not prove an
+export happened, that omitted claims agree, or that replacement is authorized.
+
+This pure helper performs no file discovery, receipt persistence, adjudication,
+replacement, removal, database operation or external access. It is not wired into
+the test-only recovery caller or any production action. Synthetic tests cover all
+profiles, invalid/foreign evidence, late invalid inputs, exact status conflicts,
+no-I/O tripwires and repeated fresh-process comparisons preserving original files
+and all profile rows in DELETE/WAL fixtures.
