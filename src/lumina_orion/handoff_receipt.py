@@ -66,3 +66,33 @@ def inspect_handoff_receipt(profile: str, stage: bytes, payload: bytes, *,
         return validate_handoff_receipt(profile, stage, raw, capture_id=capture_id)
     except (ValueError, RecursionError):
         raise ValueError("Invalid, ambiguous or mismatched handoff receipt") from None
+
+
+MAX_SUPPLIED_RECEIPTS = 16
+
+
+def compare_handoff_receipts(profile: str, stage: bytes, payloads: list[bytes], *,
+                              capture_id: str) -> dict:
+    """Compare 1..16 explicitly supplied claims, validating all before comparison.
+
+    Agreement is equality of declared status integers/null, not observed success.
+    Repeated claims are retained, not counted as independent evidence. Input order
+    is retained in detached reports. Invalid evidence raises rather than returning
+    a conflict report. No discovery, persistence, selection or action occurs.
+    """
+    try:
+        if type(payloads) is not list or not 1 <= len(payloads) <= MAX_SUPPLIED_RECEIPTS:
+            raise ValueError("Expected a bounded nonempty receipt list")
+        reports = [inspect_handoff_receipt(profile, stage, payload,
+                   capture_id=capture_id) for payload in payloads]
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid supplied handoff receipt comparison") from None
+    first = reports[0]
+    agree = all(r["receipt"]["export_status"] == first["receipt"]["export_status"]
+                for r in reports)
+    return dict(version=1, scheme="lumina-handoff-comparison-v1",
+                profile=first["profile"], capture_id=first["capture_id"],
+                status="supplied_claims_agree" if agree else "supplied_claims_conflict",
+                receipts=reports, coverage="supplied_only",
+                authenticity="not_assessed", completeness="not_assessed",
+                durability="not_assessed", authority="not_assessed")
