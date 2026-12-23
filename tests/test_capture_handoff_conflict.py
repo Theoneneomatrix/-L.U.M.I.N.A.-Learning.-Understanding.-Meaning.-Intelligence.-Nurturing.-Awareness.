@@ -18,37 +18,45 @@ from test_handoff_receipt import receipt
 from test_note_binding import seed
 
 
-PAIR_GATE = '''if status=="receipt-pair":
-    from lumina_orion.handoff_receipt import inspect_handoff_receipt, MAX_RECEIPT_BYTES, MAX_STAGE_BYTES
-    first,second=sys.argv[5:7]
-    args=sys.argv[7:]
+SET_GATE = '''if status=="receipt-set":
+    from lumina_orion.handoff_receipt import compare_handoff_receipts, MAX_SUPPLIED_RECEIPTS, MAX_RECEIPT_BYTES, MAX_STAGE_BYTES
     try:
+        count=int(sys.argv[5])
+        if not 1<=count<=MAX_SUPPLIED_RECEIPTS: raise ValueError("Invalid count")
+        paths=sys.argv[6:6+count]
+        args=sys.argv[6+count:]
+        if len(paths)!=count: raise ValueError("Missing receipts")
         profile=args[args.index("--profile")+1]
         identity=args[args.index("--capture-id")+1]
         with open(stage,"rb") as stream: staged=stream.read(MAX_STAGE_BYTES+1)
-        reports=[]
-        for path in (first,second):
-            with open(path,"rb") as stream: payload=stream.read(MAX_RECEIPT_BYTES+1)
-            reports.append(inspect_handoff_receipt(profile,staged,payload,capture_id=identity))
-        if reports[0]["receipt"]!=reports[1]["receipt"]:
-            raise ValueError("Conflicting supplied claims")
+        payloads=[]
+        for path in paths:
+            with open(path,"rb") as stream: payloads.append(stream.read(MAX_RECEIPT_BYTES+1))
+        comparison=compare_handoff_receipts(profile,staged,payloads,capture_id=identity)
     except (OSError,ValueError,IndexError):
-        print("Capture handoff stopped: receipt pair unavailable or conflicting.",file=sys.stderr)
+        print("Capture handoff stopped: supplied receipt evidence invalid.",file=sys.stderr)
         raise SystemExit(2)
-    del sys.argv[6]
+    if comparison["status"]!="supplied_claims_agree":
+        print("Capture handoff stopped: supplied receipt claims conflict.",file=sys.stderr)
+        raise SystemExit(2)
+    # Retain the existing single-receipt success gate and fresh inspection.
+    # Agreement alone does not grant permission for either action.
+    sys.argv[5:6+count]=[paths[0]]
     status="receipt"
 '''
-PAIR_PROMOTE = PROMOTE.replace('if status=="receipt":', PAIR_GATE+'if status=="receipt":', 1)
-GUARDED = PAIR_PROMOTE.replace('from lumina_orion.capture_inspect import main',
+SET_PROMOTE = PROMOTE.replace('if status=="receipt":', SET_GATE+'if status=="receipt":', 1)
+GUARDED = SET_PROMOTE.replace('from lumina_orion.capture_inspect import main',
     'from lumina_orion.capture_inspect import main\nfrom unittest.mock import Mock\n'
     'main=Mock(side_effect=AssertionError("inspection tripwire"))', 1)
-ERROR = b'Capture handoff stopped: receipt pair unavailable or conflicting.\n'
+ERROR = b'Capture handoff stopped: supplied receipt claims conflict.\n'
+INVALID = b'Capture handoff stopped: supplied receipt evidence invalid.\n'
+NO_SUCCESS = b'Capture handoff stopped: receipt evidence unavailable.\n'
 
 
 class CaptureHandoffConflictTests(unittest.TestCase):
-    def test_conflicting_receipts_after_interruption_preserve_both_orders(self):
-        self.assertNotEqual(PAIR_PROMOTE, PROMOTE)
-        self.assertNotEqual(GUARDED, PAIR_PROMOTE)
+    def test_supplied_receipt_gate_after_interruption_preserves_all_evidence(self):
+        self.assertNotEqual(SET_PROMOTE, PROMOTE)
+        self.assertNotEqual(GUARDED, SET_PROMOTE)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             for mode in ('DELETE','WAL'):
@@ -80,6 +88,12 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                         report=inspect_handoff_receipt(profile,staged,path.read_bytes(),capture_id='fixture:capture')
                         self.assertEqual(report['export_outcome'],outcome)
                         self.assertEqual(report['authority'],'not_assessed')
+                    malformed=folder/'malformed.receipt';malformed.write_bytes(b'{"private-source":')
+                    foreign=folder/'foreign.receipt'
+                    other=next(p for p in PROFILES if p!=profile)
+                    foreign.write_text(json.dumps(receipt(other,staged,0)),encoding='utf-8')
+                    unknown=folder/'unknown.receipt'
+                    unknown.write_text(json.dumps(receipt(profile,staged,None)),encoding='utf-8')
                     args[args.index('--capture')+1]=str(stage)
                     original={p:p.read_bytes() for p in folder.iterdir()}
                     entries=set(folder.iterdir());rows=read_all(db);database=db.read_bytes()
@@ -92,23 +106,34 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                     self.assertEqual(stopped.returncode,73,stopped.stderr)
                     self.assertEqual(stopped.stderr,b'')
                     self.assertEqual(json.loads(stopped.stdout),verify(data,expected,profile=profile));preserve()
-                    for order in ((success,failure),(failure,success)):
-                        for script in (PAIR_PROMOTE,GUARDED):
+                    for order,error in (((success,failure),ERROR),((failure,success),ERROR),
+                                        ((success,failure,malformed),INVALID),
+                                        ((failure,success,foreign),INVALID)):
+                        for script in (SET_PROMOTE,GUARDED):
                             outputs=[]
                             for attempt in range(2):
                                 with self.subTest(mode=mode,profile=profile,first=order[0].name,attempt=attempt):
-                                    rejected=child(script,[stage,destination,'receipt-pair','go',*order,*args],stdout=subprocess.PIPE)
+                                    rejected=child(script,[stage,destination,'receipt-set','go',len(order),*order,*args],stdout=subprocess.PIPE)
                                     self.assertEqual(rejected.returncode,2,rejected.stderr)
-                                    self.assertEqual(rejected.stdout,b'');self.assertEqual(rejected.stderr,ERROR)
+                                    self.assertEqual(rejected.stdout,b'');self.assertEqual(rejected.stderr,error)
                                     outputs.append((rejected.returncode,rejected.stdout,rejected.stderr));preserve()
                             self.assertEqual(outputs[0],outputs[1])
+                    # Agreement about failure/unknown remains insufficient for
+                    # inspection. Invalid set sizes stop before any receipt read.
+                    for count,selected,error in ((2,[unknown,unknown],NO_SUCCESS),
+                                                 (2,[failure,failure],NO_SUCCESS),
+                                                 (0,[],INVALID),(17,[success]*17,INVALID)):
+                        for script in (SET_PROMOTE,GUARDED):
+                            rejected=child(script,[stage,destination,'receipt-set','stop',count,*selected,*args],stdout=subprocess.PIPE)
+                            self.assertEqual(rejected.returncode,2,rejected.stderr)
+                            self.assertEqual(rejected.stdout,b'');self.assertEqual(rejected.stderr,error);preserve()
                     # A separate agreeing-input control proves the tripwire is
                     # live. It does not resolve or discard the retained conflict.
-                    call=[stage,destination,'receipt-pair','stop',success,reference,*args]
+                    call=[stage,destination,'receipt-set','stop',2,success,reference,*args]
                     probe=child(GUARDED,call,stdout=subprocess.PIPE)
                     self.assertEqual(probe.returncode,1);self.assertEqual(probe.stdout,b'')
                     self.assertIn(b'AssertionError: inspection tripwire',probe.stderr);preserve()
-                    checked=child(PAIR_PROMOTE,call,stdout=subprocess.PIPE)
+                    checked=child(SET_PROMOTE,call,stdout=subprocess.PIPE)
                     self.assertEqual(checked.returncode,73,checked.stderr)
                     self.assertEqual(checked.stderr,b'');self.assertEqual(checked.stdout,stopped.stdout);preserve()
                     for row in data['memory_export']['records']:

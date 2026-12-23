@@ -330,3 +330,23 @@ the test-only recovery caller or any production action. Synthetic tests cover al
 profiles, invalid/foreign evidence, late invalid inputs, exact status conflicts,
 no-I/O tripwires and repeated fresh-process comparisons preserving original files
 and all profile rows in DELETE/WAL fixtures.
+
+### Test-only comparison gate after interruption
+
+The synthetic caller in `tests/test_capture_handoff_conflict.py` now calls the
+bounded supplied-receipt helper instead of comparing a handwritten pair. Its
+`receipt-set` fixture mode accepts an explicit count of 1–16 paths and reads only
+bounded stage/receipt bytes. Invalid evidence (including a malformed or foreign
+third claim after a conflicting pair) and valid conflicting claims have distinct,
+source-free refusal diagnostics. All evidence must validate before comparison.
+
+Agreement then passes through the existing single-receipt declared-success gate
+and fresh inspection; matching unknown/failure claims still stop. Ordinary and
+inspection-tripwire children test both conflict orders, late invalid evidence,
+count bounds and repeated restart refusals across five profiles and DELETE/WAL.
+An agreeing-success tripwire fails at inspection, proving that check is reached;
+the ordinary control exits after inspection and before replacement. Separate
+assertions preserve receipts, retained claims, stage/destination/archive bytes,
+directory entries, database bytes and all profile rows. Duplicated claims are not independent evidence. This is trusted, single-writer test coverage, not a command,
+installed recovery gate, authentication, adjudication or complete reconciliation.
+No production module, API call, migration, replacement policy or access changed.
