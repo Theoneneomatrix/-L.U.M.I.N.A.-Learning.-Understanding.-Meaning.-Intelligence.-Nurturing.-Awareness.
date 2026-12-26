@@ -350,3 +350,15 @@ assertions preserve receipts, retained claims, stage/destination/archive bytes,
 directory entries, database bytes and all profile rows. Duplicated claims are not independent evidence. This is trusted, single-writer test coverage, not a command,
 installed recovery gate, authentication, adjudication or complete reconciliation.
 No production module, API call, migration, replacement policy or access changed.
+
+The same fixture also replays unchanged agreeing receipts after an interrupted
+inspection against a substantively altered stage. Both receipt orders refuse with
+the invalid-evidence diagnostic before fresh inspection, including in tripwire
+children; repeated fresh processes return identical refusals. The original export
+and altered candidate remain separate reference files. Restoring only the retained
+original fixture bytes makes an agreeing control reach fresh inspection again,
+then exit before replacement. Assertions retain every receipt, both references,
+destination, earlier archive, expected envelopes, database bytes and all profile
+rows across five profiles and DELETE/WAL. This exercises stale-byte refusal; it
+does not authenticate receipts or demonstrate safe recovery on a hostile or
+concurrently modified filesystem.
