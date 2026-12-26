@@ -54,7 +54,7 @@ NO_SUCCESS = b'Capture handoff stopped: receipt evidence unavailable.\n'
 
 
 class CaptureHandoffConflictTests(unittest.TestCase):
-    def test_supplied_receipt_gate_after_interruption_preserves_all_evidence(self):
+    def test_supplied_receipt_gate_and_changed_stage_replay_preserve_all_evidence(self):
         self.assertNotEqual(SET_PROMOTE, PROMOTE)
         self.assertNotEqual(GUARDED, SET_PROMOTE)
         with tempfile.TemporaryDirectory() as directory:
@@ -76,6 +76,15 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                     self.assertEqual(exported.stderr,b'')
                     staged=stage.read_bytes();self.assertEqual(json.loads(staged),data)
                     self.assertNotEqual(staged,earlier)
+                    # Retain the exported bytes independently before interruption.
+                    retained_stage=folder/'exported-stage.reference'
+                    retained_stage.write_bytes(staged)
+                    changed=json.loads(staged)
+                    changed['memory_export']['records'][0]['text']+=' altered after interruption'
+                    altered=json.dumps(changed).encode()+b'\n'
+                    self.assertNotEqual(json.loads(altered),data)
+                    altered_stage=folder/'altered-stage.reference'
+                    altered_stage.write_bytes(altered)
                     claims=[]
                     for label,status in (('success',0),('failure',2),('reference',0)):
                         path=folder/(label+'.receipt')
@@ -97,9 +106,10 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                     args[args.index('--capture')+1]=str(stage)
                     original={p:p.read_bytes() for p in folder.iterdir()}
                     entries=set(folder.iterdir());rows=read_all(db);database=db.read_bytes()
-                    def preserve():
+                    def preserve(expected_stage=staged):
                         self.assertEqual(set(folder.iterdir()),entries)
-                        self.assertEqual({p:p.read_bytes() for p in entries},original)
+                        self.assertEqual({p:p.read_bytes() for p in entries},
+                                         original | {stage:expected_stage})
                         self.assertEqual(read_all(db),rows)
                         self.assertEqual(db.read_bytes(),database)
                     stopped=child(PROMOTE,[stage,destination,'receipt','stop',success,*args],stdout=subprocess.PIPE)
@@ -136,5 +146,33 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                     checked=child(SET_PROMOTE,call,stdout=subprocess.PIPE)
                     self.assertEqual(checked.returncode,73,checked.stderr)
                     self.assertEqual(checked.stderr,b'');self.assertEqual(checked.stdout,stopped.stdout);preserve()
+                    # Replay the unchanged agreeing claims after an interrupted
+                    # inspection, now against substantively changed stage bytes.
+                    # The old success report cannot authorize the new candidate.
+                    stage.write_bytes(altered_stage.read_bytes());preserve(altered)
+                    for order in ((success,reference),(reference,success)):
+                        for script in (SET_PROMOTE,GUARDED):
+                            outputs=[]
+                            for attempt in range(2):
+                                with self.subTest(mode=mode,profile=profile,
+                                                  replay=order[0].name,attempt=attempt):
+                                    rejected=child(script,[stage,destination,'receipt-set','go',
+                                                          len(order),*order,*args],stdout=subprocess.PIPE)
+                                    self.assertEqual(rejected.returncode,2,rejected.stderr)
+                                    self.assertEqual(rejected.stdout,b'')
+                                    self.assertEqual(rejected.stderr,INVALID)
+                                    outputs.append((rejected.returncode,rejected.stdout,rejected.stderr))
+                                    preserve(altered)
+                            self.assertEqual(outputs[0],outputs[1])
+                    # Restore only the independently retained fixture bytes.
+                    # Keep the altered candidate and every original receipt.
+                    stage.write_bytes(retained_stage.read_bytes());preserve()
+                    probe=child(GUARDED,call,stdout=subprocess.PIPE)
+                    self.assertEqual(probe.returncode,1);self.assertEqual(probe.stdout,b'')
+                    self.assertIn(b'AssertionError: inspection tripwire',probe.stderr);preserve()
+                    restarted=child(SET_PROMOTE,call,stdout=subprocess.PIPE)
+                    self.assertEqual(restarted.returncode,73,restarted.stderr)
+                    self.assertEqual(restarted.stderr,b'')
+                    self.assertEqual(restarted.stdout,stopped.stdout);preserve()
                     for row in data['memory_export']['records']:
                         self.assertEqual(row['profile'],profile)
