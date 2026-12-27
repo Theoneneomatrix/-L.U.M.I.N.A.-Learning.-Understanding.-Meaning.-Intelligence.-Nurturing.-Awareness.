@@ -362,3 +362,13 @@ destination, earlier archive, expected envelopes, database bytes and all profile
 rows across five profiles and DELETE/WAL. This exercises stale-byte refusal; it
 does not authenticate receipts or demonstrate safe recovery on a hostile or
 concurrently modified filesystem.
+
+Additional supplied success receipts matching the altered bytes are retained
+beside the earlier receipts. In both receipt orders, byte comparison agrees but
+the ordinary caller still rejects the altered note content against the original
+expected envelopes, without a partial report or replacement. Inspection-tripwire
+controls prove the receipt gates reached inspection. Repeated fresh processes
+preserve both candidate references, every claim and all profile rows; restored
+original-byte controls still inspect successfully and stop before replacement.
+These test-only claims do not authenticate an export, redefine the expected
+envelopes or establish permission to act.
