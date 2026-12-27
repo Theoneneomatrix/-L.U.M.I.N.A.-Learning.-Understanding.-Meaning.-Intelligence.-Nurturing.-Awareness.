@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 from lumina_orion.capture import capture_journal
-from lumina_orion.handoff_receipt import inspect_handoff_receipt
+from lumina_orion.capture_inspect import ERROR as INSPECT_ERROR
+from lumina_orion.handoff_receipt import compare_handoff_receipts, inspect_handoff_receipt
 from lumina_orion.memory import MemoryBank, PROFILES
 from test_capture_consistency import read_all
 from test_capture_export import EXPORT_SCRIPT
@@ -54,7 +55,7 @@ NO_SUCCESS = b'Capture handoff stopped: receipt evidence unavailable.\n'
 
 
 class CaptureHandoffConflictTests(unittest.TestCase):
-    def test_supplied_receipt_gate_and_changed_stage_replay_preserve_all_evidence(self):
+    def test_receipt_set_replay_and_matching_receipts_require_content_inspection(self):
         self.assertNotEqual(SET_PROMOTE, PROMOTE)
         self.assertNotEqual(GUARDED, SET_PROMOTE)
         with tempfile.TemporaryDirectory() as directory:
@@ -91,6 +92,13 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                         path.write_text(json.dumps(receipt(profile,staged,status)),encoding='utf-8')
                         claims.append(path)
                     success,failure,reference=claims
+                    # Additional supplied claims match the altered bytes, not
+                    # the independently retained original expected envelopes.
+                    altered_claims=[]
+                    for label in ('altered-success','altered-reference'):
+                        path=folder/(label+'.receipt')
+                        path.write_text(json.dumps(receipt(profile,altered,0)),encoding='utf-8')
+                        altered_claims.append(path)
                     # Both claims are individually well-formed for these exact
                     # bytes/identity; neither authenticates an exporter outcome.
                     for path,outcome in ((success,'declared_success'),(failure,'declared_failure')):
@@ -161,6 +169,32 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                                     self.assertEqual(rejected.returncode,2,rejected.stderr)
                                     self.assertEqual(rejected.stdout,b'')
                                     self.assertEqual(rejected.stderr,INVALID)
+                                    outputs.append((rejected.returncode,rejected.stdout,rejected.stderr))
+                                    preserve(altered)
+                            self.assertEqual(outputs[0],outputs[1])
+                    # Byte agreement and declared success must still reach the
+                    # independent content checks and fail against old envelopes.
+                    for order in (altered_claims,list(reversed(altered_claims))):
+                        report=compare_handoff_receipts(profile,stage.read_bytes(),
+                            [p.read_bytes() for p in order],capture_id='fixture:capture')
+                        self.assertEqual(report['status'],'supplied_claims_agree')
+                        self.assertEqual(report['authority'],'not_assessed')
+                        self.assertTrue(all(r['export_outcome']=='declared_success'
+                                            for r in report['receipts']))
+                        for script in (SET_PROMOTE,GUARDED):
+                            outputs=[]
+                            for attempt in range(2):
+                                with self.subTest(mode=mode,profile=profile,
+                                                  matching=order[0].name,attempt=attempt):
+                                    rejected=child(script,[stage,destination,'receipt-set','stop',
+                                                          len(order),*order,*args],stdout=subprocess.PIPE)
+                                    self.assertEqual(rejected.stdout,b'')
+                                    if script==GUARDED:
+                                        self.assertEqual(rejected.returncode,1)
+                                        self.assertIn(b'AssertionError: inspection tripwire',rejected.stderr)
+                                    else:
+                                        self.assertEqual(rejected.returncode,3,rejected.stderr)
+                                        self.assertEqual(rejected.stderr,(INSPECT_ERROR+'\n').encode())
                                     outputs.append((rejected.returncode,rejected.stdout,rejected.stderr))
                                     preserve(altered)
                             self.assertEqual(outputs[0],outputs[1])
