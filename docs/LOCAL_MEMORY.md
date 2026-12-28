@@ -325,8 +325,8 @@ durability and authority explicitly not assessed. Agreement does not prove an
 export happened, that omitted claims agree, or that replacement is authorized.
 
 This pure helper performs no file discovery, receipt persistence, adjudication,
-replacement, removal, database operation or external access. It is not wired into
-the test-only recovery caller or any production action. Synthetic tests cover all
+replacement, removal, database operation or external access. It is exercised by
+the test-only recovery caller below, but not by any production action. Synthetic tests cover all
 profiles, invalid/foreign evidence, late invalid inputs, exact status conflicts,
 no-I/O tripwires and repeated fresh-process comparisons preserving original files
 and all profile rows in DELETE/WAL fixtures.
@@ -395,8 +395,8 @@ exported bytes and altered bytes separately. This ordering is fixture knowledge;
 it is not an independently implemented oracle or authenticated reference store.
 Different filenames, a later date or a common profile label alone do not establish
 independence. Replacing both a candidate and its expectations may conceal a change
-if the caller trusts the replacements. Same-profile reference corruption remains
-an explicit limitation, not a condition that the current comparisons detect.
+if the caller trusts the replacements. Coordinated same-profile replacement of both candidate and expectations remains
+an explicit limitation: supplied comparisons alone cannot establish their origin.
 
 Before proposing any future action adapter, require these acceptance checks:
 
