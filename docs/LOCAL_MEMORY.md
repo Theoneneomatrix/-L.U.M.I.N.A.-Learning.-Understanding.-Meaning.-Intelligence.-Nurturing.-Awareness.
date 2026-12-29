@@ -325,8 +325,8 @@ durability and authority explicitly not assessed. Agreement does not prove an
 export happened, that omitted claims agree, or that replacement is authorized.
 
 This pure helper performs no file discovery, receipt persistence, adjudication,
-replacement, removal, database operation or external access. It is not wired into
-the test-only recovery caller or any production action. Synthetic tests cover all
+replacement, removal, database operation or external access. It is exercised by
+the test-only recovery caller below, but not by any production action. Synthetic tests cover all
 profiles, invalid/foreign evidence, late invalid inputs, exact status conflicts,
 no-I/O tripwires and repeated fresh-process comparisons preserving original files
 and all profile rows in DELETE/WAL fixtures.
@@ -372,3 +372,64 @@ preserve both candidate references, every claim and all profile rows; restored
 original-byte controls still inspect successfully and stop before replacement.
 These test-only claims do not authenticate an export, redefine the expected
 envelopes or establish permission to act.
+
+### Expected-evidence selection contract for an offline handoff
+
+This contract describes the caller's responsibility, not an installed recovery
+command. The current inspectors compare explicitly supplied material; they do
+not discover or authenticate the correct reference. A matching report is partial
+evidence, not permission to replace a file or remove information.
+
+| Input | Selection responsibility before inspection | Existing evidence |
+| --- | --- | --- |
+| Profile and capture ID | Select the intended association outside candidate content and receipt claims; do not adopt their labels as authority. | Mixed associations and foreign profiles are refused by `CaptureInspectTests.test_mixed_valid_associations_foreign_profile_and_changed_rows_fail`. |
+| Expected note, request and result envelopes | Retain all three for the intended capture, with their origin/version and selection reason. Do not recreate a missing or mismatching expectation from the candidate. | Missing/malformed envelope cases in `CaptureHandoffTests` retain originals and stop; the inspector checks all three supplied bindings. |
+| Exact staged bytes | Read the current candidate again on each invocation. An earlier report or receipt does not validate a changed stage. | Changed-stage replay in `CaptureHandoffConflictTests` refuses earlier receipts. |
+| Explicit supplied receipt set | Validate every supplied claim against the selected association and current bytes; retain conflicting claims. Agreement does not prove collection completeness or exporter success. | Conflict/late-invalid cases stop before inspection; matching unknown/failure claims also stop. |
+| Original stage reference, destination and earlier archive | Keep separate from the candidate and altered reference for preservation assertions and controlled restoration. None is automatically the authoritative current version. | The conflict fixture preserves these files, expected envelopes, receipts, database bytes and all profile rows across fresh callers. |
+
+In the existing fixture, `files()` in `tests/test_capture_inspect.py` builds the
+expected envelopes from separately captured synthetic `data` before the staged
+candidate is altered. `tests/test_capture_handoff_conflict.py` retains original
+exported bytes and altered bytes separately. This ordering is fixture knowledge;
+it is not an independently implemented oracle or authenticated reference store.
+Different filenames, a later date or a common profile label alone do not establish
+independence. Replacing both a candidate and its expectations may conceal a change
+if the caller trusts the replacements. Coordinated same-profile replacement of both candidate and expectations remains
+an explicit limitation: supplied comparisons alone cannot establish their origin.
+
+Before proposing any future action adapter, require these acceptance checks:
+
+1. Identify each retained expectation's origin, intended association and selection
+   basis independently of the candidate and its receipt set. Keep unknown origin
+   or unavailable evidence unresolved; do not manufacture a replacement reference.
+2. Apply bounded decoding and all selected-profile/capture binding checks. Validate
+   the entire supplied receipt set, then require the fixture's declared-success
+   gate and fresh capture/envelope inspection. Claim agreement cannot skip either.
+3. Reinspect after interruption, including changed or missing stage/reference
+   cases. Preserve the destination and retained evidence on refusal. Distinguish
+   an unavailable assessment from an observed mismatch in the record of what was
+   tested; today's CLI intentionally combines unreadable/invalid/mismatched input
+   into one generic diagnostic, so it does not expose that distinction itself.
+4. Demonstrate refusal ordering with live inspection tripwires, positive controls
+   and repeated fresh processes. Verify isolation for all five profiles and both
+   DELETE/WAL modes, and preservation of every original and competing claim.
+5. Keep an inspection result separate from any replacement outcome. The conflict
+   fixture's exit 73 stops after inspection, before replacement; it is a controlled
+   interruption, not a durability guarantee. A missing response establishes no
+   new outcome. Test any future action's effects separately before enabling it.
+
+Traceable checks are the conflict fixture's
+`test_receipt_set_replay_and_matching_receipts_require_content_inspection`,
+the handoff fixture's missing/malformed comparison-envelope tests, and
+`CaptureInspectTests.test_all_profiles_modes_fresh_processes_preserve_database_and_inputs`.
+Matching altered-byte receipts still reach inspection and fail against retained
+original envelopes; restored-original controls inspect and stop before replacement.
+Those tests do not authenticate the original envelopes, adjudicate competing
+claims, prove a common snapshot or freshness, establish retention justification,
+or cover hostile concurrent path replacement. No production discovery, receipt
+persistence, removal or action authority is added by this contract.
+
+This separation of inputs, expectations, assumptions and pass/fail evidence follows
+the documentation approach in [NASA's Software Test Procedures guidance](https://swehb.nasa.gov/spaces/SWEHBVD/pages/140640615/Test%2B-%2BSoftware%2BTest%2BProcedures).
+The guidance does not certify this caller or prescribe its trust policy.
