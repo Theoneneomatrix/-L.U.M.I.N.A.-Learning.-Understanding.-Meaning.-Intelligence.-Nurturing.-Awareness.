@@ -55,6 +55,86 @@ NO_SUCCESS = b'Capture handoff stopped: receipt evidence unavailable.\n'
 
 
 class CaptureHandoffConflictTests(unittest.TestCase):
+    def test_replaced_expectations_agree_but_originals_still_refuse(self):
+        # Negative control: matching replacements are deliberately derived from
+        # the altered candidate. They are not independent expected evidence.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for mode in ('DELETE', 'WAL'):
+                db = root/(mode + '.db'); seed(self, db, mode)
+                for profile in PROFILES:
+                    folder = root/(mode + profile); folder.mkdir()
+                    original_dir = folder/'original'; original_dir.mkdir()
+                    replacement_dir = folder/'replacement'; replacement_dir.mkdir()
+                    data = capture_journal(db, profile)
+                    paths, original_args, expected = files(original_dir, data, profile=profile)
+                    changed = json.loads(json.dumps(data))
+                    changed['memory_export']['records'][0]['text'] += ' altered candidate'
+                    replacements, replacement_args, replacement_expected = files(
+                        replacement_dir, changed, profile=profile)
+                    self.assertNotEqual(expected['expected_notes'],
+                                        replacement_expected['expected_notes'])
+                    self.assertEqual(json.loads(paths['capture'].read_bytes()), data)
+                    stage = folder/'current.stage'
+                    stage.write_bytes(replacements['capture'].read_bytes())
+                    destination = folder/'destination.json'
+                    destination.write_bytes(paths['capture'].read_bytes())
+                    archive = folder/'archive.json'
+                    archive.write_bytes(paths['capture'].read_bytes())
+                    claims = []
+                    for label in ('first', 'second'):
+                        path = folder/(label + '.receipt')
+                        path.write_text(json.dumps(receipt(profile, stage.read_bytes(), 0)),
+                                        encoding='utf-8')
+                        claims.append(path)
+                    report = compare_handoff_receipts(profile, stage.read_bytes(),
+                        [p.read_bytes() for p in claims], capture_id='fixture:capture')
+                    self.assertEqual(report['status'], 'supplied_claims_agree')
+                    self.assertEqual(report['authority'], 'not_assessed')
+                    for args in (original_args, replacement_args):
+                        args[args.index('--capture') + 1] = str(stage)
+                    retained = {p: p.read_bytes() for p in folder.rglob('*') if p.is_file()}
+                    entries = set(folder.rglob('*')); rows = read_all(db)
+                    database = db.read_bytes()
+                    def preserve():
+                        self.assertEqual({p: p.read_bytes() for p in retained}, retained)
+                        self.assertEqual(set(folder.rglob('*')), entries)
+                        self.assertEqual(read_all(db), rows)
+                        self.assertEqual(db.read_bytes(), database)
+                    outputs = []
+                    for attempt in range(2):
+                        observed = []
+                        for args, agrees in ((original_args, False), (replacement_args, True)):
+                            checked = child(SET_PROMOTE, [stage, destination, 'receipt-set',
+                                'stop', len(claims), *claims, *args], stdout=subprocess.PIPE)
+                            self.assertEqual(checked.returncode, 73 if agrees else 3,
+                                             checked.stderr)
+                            if agrees:
+                                self.assertEqual(checked.stderr, b'')
+                                partial = json.loads(checked.stdout)
+                                self.assertEqual(partial, verify(changed, replacement_expected,
+                                                               profile=profile))
+                                self.assertEqual(partial['profile'], profile)
+                                for key in ('authenticity', 'freshness', 'authority'):
+                                    self.assertEqual(partial[key], 'not_assessed')
+                                self.assertEqual(partial['coverage'], 'partial')
+                            else:
+                                self.assertEqual(checked.stdout, b'')
+                                self.assertEqual(checked.stderr, (INSPECT_ERROR + '\n').encode())
+                            observed.append((checked.returncode, checked.stdout, checked.stderr))
+                            preserve()
+                        foreign = replacement_args.copy()
+                        foreign[1] = next(p for p in PROFILES if p != profile)
+                        refused = child(SET_PROMOTE, [stage, destination, 'receipt-set',
+                            'stop', len(claims), *claims, *foreign], stdout=subprocess.PIPE)
+                        self.assertEqual(refused.returncode, 2)
+                        self.assertEqual(refused.stdout, b'')
+                        self.assertEqual(refused.stderr, INVALID)
+                        observed.append((refused.returncode, refused.stdout, refused.stderr))
+                        preserve()
+                        outputs.append(observed)
+                    self.assertEqual(outputs[0], outputs[1])
+
     def test_receipt_set_replay_and_matching_receipts_require_content_inspection(self):
         self.assertNotEqual(SET_PROMOTE, PROMOTE)
         self.assertNotEqual(GUARDED, SET_PROMOTE)
