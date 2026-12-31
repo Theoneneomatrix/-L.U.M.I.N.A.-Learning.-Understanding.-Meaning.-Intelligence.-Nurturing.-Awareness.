@@ -57,23 +57,32 @@ NO_SUCCESS = b'Capture handoff stopped: receipt evidence unavailable.\n'
 class CaptureHandoffConflictTests(unittest.TestCase):
     def test_replaced_expectations_agree_but_originals_still_refuse(self):
         # Negative control: matching replacements are deliberately derived from
-        # the altered candidate. They are not independent expected evidence.
+        # the altered candidate, one content section at a time. They are not
+        # independent expected evidence; untouched envelopes must remain equal.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for mode in ('DELETE', 'WAL'):
-                db = root/(mode + '.db'); seed(self, db, mode)
+            for mode, component in ((mode, component) for mode in ('DELETE', 'WAL')
+                                    for component in ('notes', 'requests', 'results')):
+                db = root/(mode + component + '.db'); seed(self, db, mode)
                 for profile in PROFILES:
-                    folder = root/(mode + profile); folder.mkdir()
+                    folder = root/(mode + component + profile); folder.mkdir()
                     original_dir = folder/'original'; original_dir.mkdir()
                     replacement_dir = folder/'replacement'; replacement_dir.mkdir()
                     data = capture_journal(db, profile)
                     paths, original_args, expected = files(original_dir, data, profile=profile)
                     changed = json.loads(json.dumps(data))
-                    changed['memory_export']['records'][0]['text'] += ' altered candidate'
+                    if component == 'requests':
+                        changed['saved_intents'][0]['target_key'] += ' altered candidate'
+                    elif component == 'results':
+                        changed['memory_export']['results'][0]['result_text'] += ' altered candidate'
+                    else:
+                        changed['memory_export']['records'][0]['text'] += ' altered candidate'
                     replacements, replacement_args, replacement_expected = files(
                         replacement_dir, changed, profile=profile)
-                    self.assertNotEqual(expected['expected_notes'],
-                                        replacement_expected['expected_notes'])
+                    for name in ('notes', 'requests', 'results'):
+                        assertion = self.assertNotEqual if name == component else self.assertEqual
+                        assertion(expected['expected_' + name],
+                                  replacement_expected['expected_' + name])
                     self.assertEqual(json.loads(paths['capture'].read_bytes()), data)
                     stage = folder/'current.stage'
                     stage.write_bytes(replacements['capture'].read_bytes())
