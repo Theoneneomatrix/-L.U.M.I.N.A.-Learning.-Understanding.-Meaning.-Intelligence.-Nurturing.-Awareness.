@@ -62,7 +62,9 @@ class CaptureHandoffConflictTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for mode, component in ((mode, component) for mode in ('DELETE', 'WAL')
-                                    for component in ('notes', 'requests', 'results')):
+                                    for component in ('notes', 'requests', 'results',
+                                                      'omitted_requests', 'omitted_results')):
+                affected = component.removeprefix('omitted_')
                 db = root/(mode + component + '.db'); seed(self, db, mode)
                 for profile in PROFILES:
                     folder = root/(mode + component + profile); folder.mkdir()
@@ -71,7 +73,13 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                     data = capture_journal(db, profile)
                     paths, original_args, expected = files(original_dir, data, profile=profile)
                     changed = json.loads(json.dumps(data))
-                    if component == 'requests':
+                    if component.startswith('omitted_'):
+                        rows = (changed['saved_intents'] if affected == 'requests'
+                                else changed['memory_export']['results'])
+                        self.assertEqual(len(rows), 1)
+                        rows.pop()
+                        self.assertEqual(rows, [])
+                    elif component == 'requests':
                         changed['saved_intents'][0]['target_key'] += ' altered candidate'
                     elif component == 'results':
                         changed['memory_export']['results'][0]['result_text'] += ' altered candidate'
@@ -80,7 +88,7 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                     replacements, replacement_args, replacement_expected = files(
                         replacement_dir, changed, profile=profile)
                     for name in ('notes', 'requests', 'results'):
-                        assertion = self.assertNotEqual if name == component else self.assertEqual
+                        assertion = self.assertNotEqual if name == affected else self.assertEqual
                         assertion(expected['expected_' + name],
                                   replacement_expected['expected_' + name])
                     self.assertEqual(json.loads(paths['capture'].read_bytes()), data)
@@ -127,6 +135,14 @@ class CaptureHandoffConflictTests(unittest.TestCase):
                                 for key in ('authenticity', 'freshness', 'authority'):
                                     self.assertEqual(partial[key], 'not_assessed')
                                 self.assertEqual(partial['coverage'], 'partial')
+                                counts = dict(notes=len(data['memory_export']['records']),
+                                              requests=len(data['saved_intents']),
+                                              results=len(data['memory_export']['results']))
+                                if component.startswith('omitted_'):
+                                    counts[affected] -= 1
+                                    self.assertEqual(counts[affected], 0)
+                                self.assertEqual(partial['counts'], counts)
+                                self.assertEqual(partial['common_snapshot'], 'not_proven')
                             else:
                                 self.assertEqual(checked.stdout, b'')
                                 self.assertEqual(checked.stderr, (INSPECT_ERROR + '\n').encode())
